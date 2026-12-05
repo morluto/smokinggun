@@ -162,7 +162,8 @@ export function parseScanScope(values: ReadonlyArray<string> | undefined): ScanS
       filters.push({_tag: "LanguageFilter", language});
       continue;
     }
-    if (value.startsWith(".")) {
+    // A dotted value with a path separator (`./src`, `.github/workflows`) is a path, not an extension.
+    if (/^\.[^/\\]+$/.test(value)) {
       const extension = value.toLowerCase();
       if (!isSupportedExtension(extension)) return invalidScope(`Unsupported extension filter: ${value}.`);
       filters.push({_tag: "ExtensionFilter", extension});
