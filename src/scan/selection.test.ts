@@ -29,6 +29,23 @@ describe("scan selection boundary", () => {
     expect("schemaVersion" in parseScanScope(["src/scan"])).toBe(false);
   });
 
+  it("routes dotted values with a path separator to path filters", () => {
+    expect(parseScanScope(["./src"])).toEqual({_tag: "FilteredScanRoot", filters: [{_tag: "PathFilter", path: "src"}]});
+    expect(parseScanScope([".github/workflows"])).toEqual({
+      _tag: "FilteredScanRoot",
+      filters: [{_tag: "PathFilter", path: ".github/workflows"}],
+    });
+    expect(parseScanScope([".storybook/"])).toEqual({
+      _tag: "FilteredScanRoot",
+      filters: [{_tag: "PathFilter", path: ".storybook"}],
+    });
+    expect(parseScanScope([".ts"])).toEqual({
+      _tag: "FilteredScanRoot",
+      filters: [{_tag: "ExtensionFilter", extension: ".ts"}],
+    });
+    expect(parseScanScope(["./../x"])).toMatchObject({code: "invalid-scan-scope"});
+  });
+
   it("matches every supported C and C++ source extension", () => {
     for (const extension of [".h", ".cc", ".cxx", ".hpp", ".hh"])
       expect("schemaVersion" in parseScanScope([extension])).toBe(false);
