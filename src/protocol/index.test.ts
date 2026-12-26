@@ -4,38 +4,44 @@ import {parseScanReport, Protocol} from "./index.js";
 import {canonicalJson} from "./canonical-json.js";
 
 describe("protocol contracts", () => {
+  const finding = {
+    schemaVersion: "smokinggun.finding.v2",
+    id: "sg_0123456789abcdef",
+    scanner: "fixture",
+    scannerVersion: "1.0.0",
+    ruleId: "fixture-rule",
+    severity: "info",
+    confidence: "verified",
+    message: "fixture",
+    suggestion: "fixture",
+    location: {path: "fixture.ts", startLine: 1, startColumn: 0, endLine: 1, endColumn: 1},
+    assumptions: [],
+    evidence: [],
+    complexity: {},
+  };
+  const report = {
+    schemaVersion: "smokinggun.scan-report.v2",
+    tool: {name: "smokinggun", version: "1.0.0"},
+    repository: {root: ".", revision: null, dirty: false},
+    configDigest: "a".repeat(64),
+    findings: [finding],
+    coverage: [],
+    diagnostics: [],
+    timings: {startedAt: "2026-01-01T00:00:00.000Z", durationMs: 0},
+    assumptions: [],
+    rawArtifacts: [],
+  };
+
   it("rejects unknown fields in a scan report", () => {
-    const result = Protocol.scanReport.safeParse({schemaVersion: "smokinggun.scan-report.v2", extra: true});
+    const result = Protocol.scanReport.safeParse({...report, extra: true});
     expect(result.success).toBe(false);
   });
 
   it("rejects self-referential or duplicated finding identities", () => {
-    const finding = {
-      schemaVersion: "smokinggun.finding.v2",
-      id: "sg_0123456789abcdef",
-      scanner: "fixture",
-      scannerVersion: "1.0.0",
-      ruleId: "fixture-rule",
-      severity: "info",
-      confidence: "verified",
-      message: "fixture",
-      suggestion: "fixture",
-      location: {path: "fixture.ts", startLine: 1, startColumn: 0, endLine: 1, endColumn: 1},
-      assumptions: [],
-      evidence: [],
-      complexity: {},
-    };
     expect(Protocol.finding.safeParse(finding).success).toBe(true);
-    expect(Protocol.finding.safeParse({...finding, location: {...finding.location, path: "."}}).success).toBe(false);
-    expect(Protocol.finding.safeParse({...finding, location: {...finding.location, path: "/fixture.ts"}}).success).toBe(
-      false,
-    );
-    expect(
-      Protocol.finding.safeParse({...finding, location: {...finding.location, path: "../fixture.ts"}}).success,
-    ).toBe(false);
-    expect(
-      Protocol.finding.safeParse({...finding, location: {...finding.location, path: "src\\fixture.ts"}}).success,
-    ).toBe(false);
+    for (const path of [".", "/fixture.ts", "../fixture.ts", "src\\fixture.ts"]) {
+      expect(Protocol.finding.safeParse({...finding, location: {...finding.location, path}}).success, path).toBe(false);
+    }
     expect(Protocol.finding.safeParse({...finding, relatedFindings: [finding.id]}).success).toBe(false);
     expect(
       Protocol.finding.safeParse({...finding, relatedFindings: ["sg_1111111111111111", "sg_1111111111111111"]}).success,
@@ -67,33 +73,6 @@ describe("protocol contracts", () => {
   });
 
   it("requires report finding relations to resolve within that report", () => {
-    const finding = {
-      schemaVersion: "smokinggun.finding.v2",
-      id: "sg_0123456789abcdef",
-      scanner: "fixture",
-      scannerVersion: "1.0.0",
-      ruleId: "fixture-rule",
-      severity: "info",
-      confidence: "verified",
-      message: "fixture",
-      suggestion: "fixture",
-      location: {path: "fixture.ts", startLine: 1, startColumn: 0, endLine: 1, endColumn: 1},
-      assumptions: [],
-      evidence: [],
-      complexity: {},
-    };
-    const report = {
-      schemaVersion: "smokinggun.scan-report.v2",
-      tool: {name: "smokinggun", version: "1.0.0"},
-      repository: {root: ".", revision: null, dirty: false},
-      configDigest: "a".repeat(64),
-      findings: [finding],
-      coverage: [],
-      diagnostics: [],
-      timings: {startedAt: "2026-01-01T00:00:00.000Z", durationMs: 0},
-      assumptions: [],
-      rawArtifacts: [],
-    };
     expect(Protocol.scanReport.safeParse(report).success).toBe(true);
     const retainedArtifact = `artifact://sha256/${"a".repeat(64)}`;
     expect(
@@ -360,7 +339,7 @@ describe("protocol contracts", () => {
     };
     expect(Protocol.traceSummary.safeParse(summary).success).toBe(true);
     expect(Protocol.traceSummary.safeParse({...summary, columns: ["name"]}).success).toBe(false);
-    expect(Protocol.traceSummary.safeParse({...summary, columns: ["name", "name"]}).success).toBe(false);
+    expect(Protocol.traceSummary.safeParse({...summary, columns: ["name", "duration", "name"]}).success).toBe(false);
     expect(Protocol.traceSummary.safeParse({...summary, id: `trace_${"a".repeat(16)}`}).success).toBe(false);
   });
 
@@ -502,45 +481,20 @@ describe("protocol contracts", () => {
   });
 
   it("rejects evidence digests detached from artifacts within scan findings", () => {
-    const result = Protocol.scanReport.safeParse({
-      schemaVersion: "smokinggun.scan-report.v2",
-      tool: {name: "smokinggun", version: "1.0.0"},
-      repository: {root: ".", revision: null, dirty: false},
-      configDigest: "0".repeat(64),
-      findings: [
-        {
-          schemaVersion: "smokinggun.finding.v2",
-          id: "sg_0123456789abcdef",
-          scanner: "fixture",
-          scannerVersion: "1.0.0",
-          ruleId: "fixture-rule",
-          severity: "info",
-          confidence: "verified",
-          message: "fixture",
-          suggestion: "fixture",
-          location: {path: "fixture.ts", startLine: 1, startColumn: 0, endLine: 1, endColumn: 1},
-          assumptions: [],
-          evidence: [],
-          evidenceRecords: [
-            {
-              schemaVersion: "smokinggun.evidence.v2",
-              id: "fixture-evidence",
-              kind: "static",
-              summary: "fixture",
-              digest: "0".repeat(64),
-            },
-          ],
-          complexity: {},
-        },
-      ],
-      coverage: [],
-      diagnostics: [],
-      timings: {startedAt: "2026-01-01T00:00:00.000Z", durationMs: 0},
-      assumptions: [],
-      rawArtifacts: [],
-    });
-
-    expect(result.success).toBe(false);
+    const evidence = {
+      schemaVersion: "smokinggun.evidence.v2",
+      id: "fixture-evidence",
+      kind: "static",
+      summary: "fixture",
+      digest: "0".repeat(64),
+    };
+    const withEvidence = (record: unknown) =>
+      Protocol.scanReport.safeParse({
+        ...report,
+        findings: [{...finding, evidenceRecords: [record]}],
+      }).success;
+    expect(withEvidence({...evidence, artifact: "scan-report.json"})).toBe(true);
+    expect(withEvidence(evidence)).toBe(false);
   });
 
   it("rejects benchmark provenance digests without their artifact", () => {
