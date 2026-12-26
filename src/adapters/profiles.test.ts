@@ -67,33 +67,23 @@ it("rejects a Perfetto summary whose declared columns omit a row field", () => {
   expect("code" in result && result.code).toBe("invalid-perfetto-summary");
 });
 
-it("imports raw Perfetto traces through an explicitly supplied trace processor", async () => {
+it("passes a terminated query with a quoted semicolon to the supplied Perfetto processor", async () => {
+  const query = "SELECT name, dur FROM slice WHERE name != ';' LIMIT 1;";
   const result = await importPerfettoTrace({
     sourceArtifact: "trace.pftrace",
     sourceDigest: "a".repeat(64),
     tracePath: "trace.pftrace",
-    query: "SELECT name, dur FROM slice LIMIT 1",
+    query,
     executable: process.execPath,
-    executableArgs: ["-e", "process.stdout.write('name,dur\\nmain,12.5\\n')"],
+    executableArgs: [
+      "-e",
+      `if (process.argv.at(-1) !== ${JSON.stringify(query)}) process.exit(1); process.stdout.write('name,dur\\nmain,12.5\\n')`,
+    ],
   });
   expect("code" in result).toBe(false);
   if ("code" in result) return;
-  expect(result.query).toContain("SELECT name");
+  expect(result.query).toBe(query);
   expect(result.rows[0]).toMatchObject({name: "main", dur: 12.5});
-});
-
-it("accepts one terminated Perfetto statement and semicolons inside SQL strings", async () => {
-  for (const query of ["SELECT name FROM slice;", "SELECT ';' AS separator;"]) {
-    const result = await importPerfettoTrace({
-      sourceArtifact: "trace.pftrace",
-      sourceDigest: "a".repeat(64),
-      tracePath: "trace.pftrace",
-      query,
-      executable: process.execPath,
-      executableArgs: ["-e", "process.stdout.write('name\\nmain\\n')"],
-    });
-    expect("code" in result).toBe(false);
-  }
 });
 
 it("rejects multiple Perfetto statements", async () => {

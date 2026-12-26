@@ -56,100 +56,29 @@ it("rejects symlinked SCIP artifacts at the import boundary", async () => {
   }
 });
 
-it("does not expose invalid SCIP document paths in context coverage or diagnostics", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
-  try {
-    const artifact = join(directory, "index.scip");
-    await writeFile(
-      artifact,
-      toBinary(
-        IndexSchema,
-        create(IndexSchema, {documents: [{language: "TypeScript", relativePath: "/host/private.ts"}]}),
-      ),
-    );
-    const result = await importScip(artifact, directory);
-    expect(result.state).toBe("partial");
-    expect(result.index?.coverage.skippedFiles).toEqual([]);
-    expect(JSON.stringify(result)).not.toContain("/host/private.ts");
-  } finally {
-    await rm(directory, {recursive: true, force: true});
-  }
-});
-
-it("rejects non-canonical SCIP document paths instead of silently normalizing them", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
-  try {
-    const artifact = join(directory, "index.scip");
-    await writeFile(
-      artifact,
-      toBinary(
-        IndexSchema,
-        create(IndexSchema, {documents: [{language: "TypeScript", relativePath: "src/../private.ts"}]}),
-      ),
-    );
-    const result = await importScip(artifact, directory);
-    expect(result.state).toBe("partial");
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({code: "scip-path-invalid"}));
-    expect(result.index?.files).toEqual([]);
-  } finally {
-    await rm(directory, {recursive: true, force: true});
-  }
-});
-
-it("rejects SCIP document paths with trailing separators", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
-  try {
-    const artifact = join(directory, "index.scip");
-    await writeFile(
-      artifact,
-      toBinary(IndexSchema, create(IndexSchema, {documents: [{language: "TypeScript", relativePath: "src/"}]})),
-    );
-    const result = await importScip(artifact, directory);
-    expect(result.state).toBe("partial");
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({code: "scip-path-invalid"}));
-    expect(result.index?.files).toEqual([]);
-  } finally {
-    await rm(directory, {recursive: true, force: true});
-  }
-});
-
-it("rejects SCIP document paths containing NUL bytes", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
-  try {
-    const artifact = join(directory, "index.scip");
-    await writeFile(
-      artifact,
-      toBinary(
-        IndexSchema,
-        create(IndexSchema, {documents: [{language: "TypeScript", relativePath: "src/\0main.ts"}]}),
-      ),
-    );
-    const result = await importScip(artifact, directory);
-    expect(result.state).toBe("partial");
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({code: "scip-path-invalid"}));
-    expect(result.index?.files).toEqual([]);
-    expect(JSON.stringify(result)).not.toContain("\0");
-  } finally {
-    await rm(directory, {recursive: true, force: true});
-  }
-});
-
-it.each(["C:/private.ts", "C:private.ts"])("rejects drive-prefixed SCIP paths on every host", async (path) => {
-  const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
-  try {
-    const artifact = join(directory, "index.scip");
-    await writeFile(
-      artifact,
-      toBinary(IndexSchema, create(IndexSchema, {documents: [{language: "TypeScript", relativePath: path}]})),
-    );
-    const result = await importScip(artifact, directory);
-    expect(result.state).toBe("partial");
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({code: "scip-path-invalid"}));
-    expect(result.index?.files).toEqual([]);
-  } finally {
-    await rm(directory, {recursive: true, force: true});
-  }
-});
+it.each(["/host/private.ts", "src/../private.ts", "src/", "src/\0main.ts", "C:/private.ts", "C:private.ts"])(
+  "rejects invalid SCIP document path %j without exposing it",
+  async (path) => {
+    const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
+    try {
+      const artifact = join(directory, "index.scip");
+      await writeFile(
+        artifact,
+        toBinary(IndexSchema, create(IndexSchema, {documents: [{language: "TypeScript", relativePath: path}]})),
+      );
+      const result = await importScip(artifact, directory);
+      expect(result.state).toBe("partial");
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({code: "scip-path-invalid"}));
+      expect(result.index?.coverage.skippedFiles).toEqual([]);
+      const serialized = JSON.stringify(result);
+      expect(serialized).not.toContain(JSON.stringify(path).slice(1, -1));
+      expect(serialized).not.toContain("\\u0000");
+      expect(result.index?.files).toEqual([]);
+    } finally {
+      await rm(directory, {recursive: true, force: true});
+    }
+  },
+);
 
 it("marks duplicate SCIP document paths as partial before constructing the context index", async () => {
   const directory = await mkdtemp(join(tmpdir(), "smokinggun-scip-"));
