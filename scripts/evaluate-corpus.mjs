@@ -8,6 +8,12 @@ import {scanPythonSemantic} from "../dist/scanners/python-semantic.js";
 
 const root = resolve("fixtures/corpus");
 const cases = JSON.parse(await readFile(resolve(root, "labels.json"), "utf8"));
+const fixtures = [...new Set(cases.map((testCase) => testCase.path))];
+const typescript = await scanTypeScript(
+  root,
+  fixtures.map((path) => resolve(root, path)),
+);
+if (typescript.state === "unavailable") throw new Error("Corpus TypeScript analysis unavailable");
 const perLanguage = {};
 const perRule = {};
 let truePositives = 0;
@@ -18,7 +24,7 @@ for (const testCase of cases) {
   const treeStructural = await scanWithTreeSitter(testCase.path, source);
   const structural = new Set(treeStructural.findings.map((finding) => finding.ruleId));
   const semantic = new Set(
-    (await scanTypeScript(root, [resolve(root, testCase.path)])).findings.map((finding) => finding.ruleId),
+    typescript.findings.filter((finding) => finding.location.path === testCase.path).map((finding) => finding.ruleId),
   );
   if (testCase.language === "python")
     for (const finding of (await scanPythonSemantic(testCase.path, source)).findings) semantic.add(finding.ruleId);
@@ -45,7 +51,6 @@ for (const testCase of cases) {
   for (const rule of actual) if (!expected.has(rule)) language.falsePositives += 1;
   language.truePositives += [...expected].filter((rule) => actual.has(rule)).length;
 }
-const fixtures = [...new Set(cases.map((testCase) => testCase.path))];
 const corpusDigest = createHash("sha256");
 for (const path of [...fixtures, "labels.json"].sort())
   corpusDigest
