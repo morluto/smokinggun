@@ -18,20 +18,15 @@ const report: ScanReportV2 = {
 };
 
 it("canonically binds equivalent report objects to the same exact bytes", () => {
+  const {schemaVersion, repository, ...rest} = report;
   const reordered = {
-    rawArtifacts: report.rawArtifacts,
-    filesModified: report.filesModified,
-    assumptions: report.assumptions,
-    timings: report.timings,
-    diagnostics: report.diagnostics,
-    coverage: report.coverage,
-    findings: report.findings,
-    configDigest: report.configDigest,
-    sourceDigest: report.sourceDigest,
-    repository: report.repository,
-    tool: report.tool,
-    schemaVersion: report.schemaVersion,
-  } satisfies ScanReportV2;
-
-  expect(encodeScanArtifact(reordered)).toEqual(encodeScanArtifact(report));
+    ...rest,
+    repository: {dirty: repository.dirty, revision: repository.revision, root: repository.root},
+    schemaVersion,
+  };
+  const encoded = encodeScanArtifact(report);
+  expect(encodeScanArtifact(reordered)).toEqual(encoded);
+  const text = Buffer.from(encoded.bytes).toString("utf8");
+  expect(JSON.parse(text)).toEqual(report);
+  expect(text.endsWith("\n")).toBe(true);
 });
