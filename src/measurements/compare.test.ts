@@ -6,7 +6,9 @@ import {
   buildScalingComparison,
   classifyComparableMeasurementArtifacts,
 } from "./compare.js";
-import type {MeasurementArtifactV1, ScalingAnalysisV2, ScalingAnalysisV3} from "../protocol/index.js";
+import type {MeasurementV1, ScalingAnalysisV2, ScalingAnalysisV3} from "../protocol/index.js";
+
+const artifactDigests = ["a".repeat(64), "b".repeat(64)] as const;
 
 it("classifies only same-kind artifacts from the same benchmark plan", () => {
   const baseline = scaling("base", [10]);
@@ -60,10 +62,7 @@ it("matches scaling measurements by declared input value rather than array posit
   const baseline = scaling("base", [10, 20]);
   const candidate = scaling("candidate", [8, 16]);
   candidate.points.reverse();
-  const result = buildScalingComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const result = buildScalingComparison(baseline, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.points).toMatchObject([
     {value: 1, candidateMedianMs: 8},
     {value: 2, candidateMedianMs: 16},
@@ -73,10 +72,7 @@ it("matches scaling measurements by declared input value rather than array posit
 it("compares scaling points deterministically", () => {
   const base = scaling("base", [10, 20]);
   const candidate = scaling("candidate", [8, 21]);
-  const result = buildScalingComparison(base, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const result = buildScalingComparison(base, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.mode).toBe("scaling");
   expect(result.points?.map((point) => point.improvement)).toEqual([true, false]);
   expect(result.improvement).toBe(false);
@@ -88,10 +84,7 @@ it("does not claim behavior validation when any scaling point lacks it", () => {
   const baseline = scaling("base", [10]);
   const candidate = scaling("candidate", [8]);
   baseline.points[0] = {...baseline.points[0], behaviorValidated: false};
-  const result = buildScalingComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const result = buildScalingComparison(baseline, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.behaviorValidated).toBe(false);
   expect(result.promotionReasons).toContain("behavior-not-validated");
 });
@@ -110,82 +103,35 @@ it("uses immutable artifact digests in comparison identity", () => {
   expect(first.id).not.toBe(replacedCandidate.id);
 });
 
-it("blocks promotion when imported measurements bind different shared input sets", () => {
+it.each(["inputSetDigest", "subjectDigest"] as const)("blocks promotion when %s differs", (field) => {
   const baseline = measurement();
-  const candidate = {
-    ...measurement(),
-    id: `meas_${"d".repeat(16)}` as const,
-    samplesMs: [0.5],
-    medianMs: 0.5,
-    meanMs: 0.5,
-    quartiles: {q1Ms: 0.5, q3Ms: 0.5},
-    reproduction: {...measurement().reproduction, inputSetDigest: "f".repeat(64)},
-  };
-  const result = buildMeasurementComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const candidate = {...fasterMeasurement(), reproduction: {...baseline.reproduction, [field]: "f".repeat(64)}};
+  const result = buildMeasurementComparison(baseline, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.promotion).toBe("blocked");
   expect(result.promotionReasons).toContain("execution-input-identity-mismatch");
 });
 
-it("blocks promotion when imported measurements bind different subjects", () => {
-  const baseline = measurement();
-  const candidate = {
-    ...measurement(),
-    id: `meas_${"e".repeat(16)}` as const,
-    samplesMs: [0.5],
-    medianMs: 0.5,
-    meanMs: 0.5,
-    quartiles: {q1Ms: 0.5, q3Ms: 0.5},
-    reproduction: {...measurement().reproduction, subjectDigest: "f".repeat(64)},
-  };
-  const result = buildMeasurementComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
-  expect(result.promotion).toBe("blocked");
-  expect(result.promotionReasons).toContain("execution-input-identity-mismatch");
-});
+it.each([{runtime: {name: "fixture-runner", version: "1.0.0", digest: "f".repeat(64)}}, {hostDigest: "0".repeat(64)}])(
+  "blocks promotion when isolation identity changes by %j",
+  (change) => {
+    const baseline = measurement();
+    const candidate = {...fasterMeasurement(), isolation: {...baseline.isolation, ...change}};
+    const result = buildMeasurementComparison(baseline, candidate, "baseline.json", "candidate.json", artifactDigests);
+    expect(result.promotion).toBe("blocked");
+    expect(result.promotionReasons).toContain("runtime-identity-mismatch");
+  },
+);
 
-it("blocks promotion when imported measurements bind different runtimes", () => {
-  const baseline = measurement();
-  const candidate = {
+function fasterMeasurement(): MeasurementV1 {
+  return {
     ...measurement(),
+    id: `meas_${"e".repeat(16)}`,
     samplesMs: [0.5],
     medianMs: 0.5,
     meanMs: 0.5,
     quartiles: {q1Ms: 0.5, q3Ms: 0.5},
-    isolation: {
-      ...measurement().isolation,
-      runtime: {name: "fixture-runner", version: "1.0.0", digest: "f".repeat(64)},
-    },
   };
-  const result = buildMeasurementComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
-  expect(result.promotion).toBe("blocked");
-  expect(result.promotionReasons).toContain("runtime-identity-mismatch");
-});
-
-it("blocks promotion across different measurement hosts", () => {
-  const baseline = measurement();
-  const candidate = {
-    ...measurement(),
-    samplesMs: [0.5],
-    medianMs: 0.5,
-    meanMs: 0.5,
-    quartiles: {q1Ms: 0.5, q3Ms: 0.5},
-    isolation: {...measurement().isolation, hostDigest: "0".repeat(64)},
-  };
-  const result = buildMeasurementComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
-  expect(result.promotion).toBe("blocked");
-  expect(result.promotionReasons).toContain("runtime-identity-mismatch");
-});
+}
 
 it("never treats a failed scaling point as a zero-time improvement", () => {
   const baseline = scaling("base", [10]);
@@ -199,10 +145,7 @@ it("never treats a failed scaling point as a zero-time improvement", () => {
     quartiles: {q1Ms: 0, q3Ms: 0},
     behaviorValidated: false,
   };
-  const result = buildScalingComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const result = buildScalingComparison(baseline, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.improvement).toBe(false);
   expect(result.promotion).toBe("blocked");
   expect(result.promotionReasons).toContain("scaling-points-incomplete");
@@ -221,10 +164,7 @@ it("never treats a timed-out multi-scaling coordinate as a zero-time improvement
     timedOut: true,
     behaviorValidated: false,
   };
-  const result = buildMultiScalingComparison(baseline, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const result = buildMultiScalingComparison(baseline, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.improvement).toBe(false);
   expect(result.promotion).toBe("blocked");
   expect(result.promotionReasons).toContain("scaling-points-incomplete");
@@ -265,10 +205,7 @@ it("blocks scaling promotion when a point has an isolation downgrade", () => {
       downgradeReasons: ["host-process execution cannot enforce network denial"],
     },
   };
-  const result = buildScalingComparison(base, candidate, "baseline.json", "candidate.json", [
-    "a".repeat(64),
-    "b".repeat(64),
-  ]);
+  const result = buildScalingComparison(base, candidate, "baseline.json", "candidate.json", artifactDigests);
   expect(result.promotion).toBe("blocked");
   expect(result.promotionReasons).toContain(
     "execution-control-downgrade:host-process execution cannot enforce network denial",
@@ -306,7 +243,7 @@ function scaling(id: string, medians: ReadonlyArray<number>): ScalingAnalysisV2 
   };
 }
 
-function measurement(): MeasurementArtifactV1 {
+function measurement(): MeasurementV1 {
   return {
     schemaVersion: "smokinggun.measurement.v1",
     id: `meas_${"c".repeat(16)}`,
