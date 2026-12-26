@@ -1,35 +1,41 @@
-import {mkdir, mkdtemp, symlink, truncate, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, rm, symlink, truncate, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, onTestFinished} from "vitest";
 import {isConfigFailure, loadConfig} from "./config.js";
+
+async function temporaryDirectory() {
+  const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+  onTestFinished(() => rm(directory, {recursive: true, force: true}));
+  return directory;
+}
 
 describe("configuration", () => {
   it("rejects unknown JSON configuration keys", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const config = join(directory, "smokinggun.config.json");
     await writeFile(config, JSON.stringify({wat: true}), "utf8");
-    const result = await loadConfig({config, cwd: directory});
-    expect(isConfigFailure(result)).toBe(true);
+    const result = await loadConfig({config, cwd: directory}, {});
+    expect(result).toMatchObject({code: "invalid-config"});
   });
 
   it("rejects oversized configuration before parsing it", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const config = join(directory, "smokinggun.config.json");
     await writeFile(config, "{}", "utf8");
     await truncate(config, 1024 * 1024 + 1);
 
-    const result = await loadConfig({config, cwd: directory});
+    const result = await loadConfig({config, cwd: directory}, {});
 
     expect(result).toMatchObject({_tag: "ConfigFailure", code: "config-read-failed"});
     if (isConfigFailure(result)) expect(result.detail).toContain("1048576 byte limit");
   });
 
   it("normalizes a valid explicit configuration and computes a digest", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const config = join(directory, "smokinggun.config.json");
     await writeFile(config, JSON.stringify({format: "json", maxFindings: 12}), "utf8");
-    const result = await loadConfig({config, cwd: directory});
+    const result = await loadConfig({config, cwd: directory}, {});
     expect(isConfigFailure(result)).toBe(false);
     if (!isConfigFailure(result)) {
       expect(result.format).toBe("json");
@@ -41,15 +47,13 @@ describe("configuration", () => {
   });
 
   it("accepts scan profiles from configuration and the environment", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const config = join(directory, "smokinggun.config.json");
     await writeFile(config, JSON.stringify({sourceProfile: "all"}), "utf8");
-    const fromFile = await loadConfig({config, cwd: directory});
-    const fromEnvironment = await loadConfig({cwd: directory}, {SMOKINGGUN_PROFILE: "all"});
-    expect(isConfigFailure(fromFile)).toBe(false);
-    expect(isConfigFailure(fromEnvironment)).toBe(false);
-    if (!isConfigFailure(fromFile)) expect(fromFile.sourceProfile).toBe("all");
-    if (!isConfigFailure(fromEnvironment)) expect(fromEnvironment.sourceProfile).toBe("all");
+    expect(await loadConfig({config, cwd: directory}, {})).toMatchObject({sourceProfile: "all"});
+    expect(await loadConfig({cwd: directory}, {SMOKINGGUN_PROFILE: "runtime"})).toMatchObject({
+      sourceProfile: "runtime",
+    });
     expect(await loadConfig({cwd: directory}, {SMOKINGGUN_PROFILE: "everything"})).toMatchObject({
       _tag: "ConfigFailure",
       code: "invalid-environment",
@@ -57,24 +61,24 @@ describe("configuration", () => {
   });
 
   it("accepts the fail-on policy from the environment", async () => {
-    const result = await loadConfig({cwd: process.cwd()}, {SMOKINGGUN_FAIL_ON: "high"});
-    expect(isConfigFailure(result)).toBe(false);
-    if (!isConfigFailure(result)) expect(result.failOn).toBe("high");
+    const cwd = await temporaryDirectory();
+    await writeFile(join(cwd, "smokinggun.config.json"), "{}");
+    const result = await loadConfig({cwd}, {SMOKINGGUN_FAIL_ON: "high"});
+    expect(result).toMatchObject({failOn: "high"});
   });
 
   it("resolves file paths relative to the defining config file", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const nested = join(directory, "nested");
     const config = join(nested, "smokinggun.config.json");
     await mkdir(nested);
     await writeFile(config, JSON.stringify({output: "artifacts/report.json"}), "utf8");
-    const result = await loadConfig({config, cwd: directory});
-    expect(isConfigFailure(result)).toBe(false);
-    if (!isConfigFailure(result)) expect(result.output).toBe(join(nested, "artifacts/report.json"));
+    const result = await loadConfig({config, cwd: directory}, {});
+    expect(result).toMatchObject({output: join(nested, "artifacts/report.json")});
   });
 
   it("bounds auto-discovered paths to the config project root, not the invocation subdirectory", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const nested = join(directory, "packages", "example");
     await mkdir(nested, {recursive: true});
     await writeFile(
@@ -83,15 +87,11 @@ describe("configuration", () => {
       "utf8",
     );
     const result = await loadConfig({}, {XDG_CONFIG_HOME: join(directory, "missing-user-config")}, nested);
-    expect(isConfigFailure(result)).toBe(false);
-    if (!isConfigFailure(result)) {
-      expect(result.cwd).toBe(directory);
-      expect(result.output).toBe(join(directory, "artifacts", "report.json"));
-    }
+    expect(result).toMatchObject({cwd: directory, output: join(directory, "artifacts", "report.json")});
   });
 
   it("rejects an auto-discovered path that escapes the config project root", async () => {
-    const parent = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const parent = await temporaryDirectory();
     const directory = join(parent, "repository");
     const nested = join(directory, "src");
     await mkdir(nested, {recursive: true});
@@ -101,7 +101,7 @@ describe("configuration", () => {
   });
 
   it("rejects auto-discovered config paths that escape through symlinks", async () => {
-    const parent = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const parent = await temporaryDirectory();
     const directory = join(parent, "repository");
     const nested = join(directory, "src");
     const outside = join(parent, "outside");
@@ -118,7 +118,7 @@ describe("configuration", () => {
   });
 
   it("allows user configuration to reference paths outside the XDG configuration directory", async () => {
-    const parent = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const parent = await temporaryDirectory();
     const xdg = join(parent, "xdg");
     const userConfigDirectory = join(xdg, "smokinggun");
     const repository = join(parent, "repository");
@@ -135,21 +135,17 @@ describe("configuration", () => {
 
     const result = await loadConfig({}, {XDG_CONFIG_HOME: xdg}, repository);
 
-    expect(isConfigFailure(result)).toBe(false);
-    if (!isConfigFailure(result)) {
-      expect(result.cwd).toBe(repository);
-      expect(result.output).toBe(join(repository, "report.json"));
-    }
+    expect(result).toMatchObject({cwd: repository, output: join(repository, "report.json")});
   });
 
   it("canonicalizes duplicate set-like configuration", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "smokinggun-config-"));
+    const directory = await temporaryDirectory();
     const duplicate = join(directory, "duplicate.json");
     const canonical = join(directory, "canonical.json");
     await writeFile(duplicate, JSON.stringify({exclude: ["dist", "dist", "node_modules"]}), "utf8");
     await writeFile(canonical, JSON.stringify({exclude: ["dist", "node_modules"]}), "utf8");
-    const duplicateResult = await loadConfig({config: duplicate, cwd: directory});
-    const canonicalResult = await loadConfig({config: canonical, cwd: directory});
+    const duplicateResult = await loadConfig({config: duplicate, cwd: directory}, {});
+    const canonicalResult = await loadConfig({config: canonical, cwd: directory}, {});
     expect(isConfigFailure(duplicateResult)).toBe(false);
     expect(isConfigFailure(canonicalResult)).toBe(false);
     if (!isConfigFailure(duplicateResult) && !isConfigFailure(canonicalResult)) {
