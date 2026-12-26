@@ -1,8 +1,8 @@
 import {createHash} from "node:crypto";
-import {mkdir, mkdtemp, readFile, utimes, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, rm, utimes, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, onTestFinished} from "vitest";
 import {
   appendInvestigationEvidence,
   appendInvestigationReport,
@@ -13,6 +13,29 @@ import {
 } from "./store.js";
 import {stableJson} from "../serialization.js";
 import {Protocol} from "../protocol/index.js";
+
+async function temporaryStore() {
+  const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
+  onTestFinished(() => rm(root, {recursive: true, force: true}));
+  return root;
+}
+
+function createdBundle(id: string) {
+  return {
+    schemaVersion: "smokinggun.investigation-bundle.v2" as const,
+    id,
+    state: "created" as const,
+    root: ".",
+    createdAt: "2026-08-01T00:00:00.000Z",
+    reports: [],
+    evidence: [],
+    diagnostics: [],
+  };
+}
+
+function scannedBundle(id: string) {
+  return {...createdBundle(id), state: "scanned" as const, reports: ["scan-report.json"], evidence: [scanEvidence(id)]};
+}
 
 describe("investigation snapshots", () => {
   it("deduplicates reports in canonical portable-path order", () => {
@@ -39,17 +62,8 @@ describe("investigation snapshots", () => {
   });
 
   it("advances through content-addressed snapshots", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const initial = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_0123456789abcdef",
-      state: "scanned" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: ["scan-report.json"],
-      evidence: [scanEvidence("inv_0123456789abcdef")],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const initial = scannedBundle("inv_0123456789abcdef");
     const firstDigest = await recordInvestigationSnapshot(root, initial, null);
     const next = {
       ...initial,
@@ -59,6 +73,7 @@ describe("investigation snapshots", () => {
     };
     const secondDigest = await recordInvestigationSnapshot(root, next, firstDigest);
     expect(secondDigest).not.toBe(firstDigest);
+    await expect(recordInvestigationSnapshot(root, next, firstDigest)).rejects.toThrow(/update conflict/);
     const latest = await loadLatestInvestigation(root, initial.id);
     expect(latest?.digest).toBe(secondDigest);
     expect(latest?.bundle.state).toBe("baseline-measured");
@@ -69,22 +84,9 @@ describe("investigation snapshots", () => {
   });
 
   it("advances a scanned investigation when immutable measurements are imported", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
+    const root = await temporaryStore();
     const id = "inv_abcdef0123456789";
-    await recordInvestigationSnapshot(
-      root,
-      {
-        schemaVersion: "smokinggun.investigation-bundle.v2",
-        id,
-        state: "scanned",
-        root: ".",
-        createdAt: new Date().toISOString(),
-        reports: ["scan-report.json"],
-        evidence: [scanEvidence(id)],
-        diagnostics: [],
-      },
-      null,
-    );
+    await recordInvestigationSnapshot(root, scannedBundle(id), null);
     await recordImportedInvestigationMeasurements(root, id, [
       {
         role: "baseline",
@@ -112,22 +114,9 @@ describe("investigation snapshots", () => {
   });
 
   it("does not label candidate-only evidence as a measured baseline", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
+    const root = await temporaryStore();
     const id = "inv_9876543210abcdef";
-    await recordInvestigationSnapshot(
-      root,
-      {
-        schemaVersion: "smokinggun.investigation-bundle.v2",
-        id,
-        state: "scanned",
-        root: ".",
-        createdAt: new Date().toISOString(),
-        reports: ["scan-report.json"],
-        evidence: [scanEvidence(id)],
-        diagnostics: [],
-      },
-      null,
-    );
+    await recordInvestigationSnapshot(root, scannedBundle(id), null);
     await expect(
       recordImportedInvestigationMeasurements(root, id, [
         {
@@ -142,7 +131,7 @@ describe("investigation snapshots", () => {
   });
 
   it("rejects measurement imports for missing investigations", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
+    const root = await temporaryStore();
     const id = "inv_1234567890abcdef";
 
     await expect(
@@ -158,17 +147,8 @@ describe("investigation snapshots", () => {
   });
 
   it("materializes a legacy bundle as an addressable parent before migration", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const bundle = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_aabbccddeeff0011",
-      state: "created" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: [],
-      evidence: [],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const bundle = createdBundle("inv_aabbccddeeff0011");
     const directory = join(root, "investigations", bundle.id);
     await mkdir(directory, {recursive: true});
     await writeFile(join(directory, "bundle.json"), `${stableJson(bundle)}\n`, "utf8");
@@ -188,17 +168,8 @@ describe("investigation snapshots", () => {
   });
 
   it("advances a legacy raw snapshot without changing its parent address", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const bundle = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_1100ffeeddccbbaa",
-      state: "created" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: [],
-      evidence: [],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const bundle = createdBundle("inv_1100ffeeddccbbaa");
     const parsedBundle = Protocol.investigation.parse(bundle);
     const digest = createHash("sha256").update(stableJson(parsedBundle)).digest("hex");
     const directory = join(root, "investigations", bundle.id);
@@ -220,17 +191,8 @@ describe("investigation snapshots", () => {
   });
 
   it("rejects state regressions and skipped validation stages", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const initial = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_fedcba9876543210",
-      state: "created" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: [],
-      evidence: [],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const initial = createdBundle("inv_fedcba9876543210");
     const initialDigest = await recordInvestigationSnapshot(root, initial, null);
     await expect(
       recordInvestigationSnapshot(
@@ -272,7 +234,7 @@ describe("investigation snapshots", () => {
   });
 
   it("rejects missing investigations after validating their IDs", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
+    const root = await temporaryStore();
     await expect(requireLatestInvestigation(root, "inv_0123456789abcdef")).rejects.toThrow(
       "Investigation inv_0123456789abcdef does not exist.",
     );
@@ -280,17 +242,8 @@ describe("investigation snapshots", () => {
   });
 
   it("rejects a snapshot whose contents no longer match its content-addressed pointer", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const bundle = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_0011223344556677",
-      state: "scanned" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: ["scan-report.json"],
-      evidence: [scanEvidence("inv_0011223344556677")],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const bundle = scannedBundle("inv_0011223344556677");
     const digest = await recordInvestigationSnapshot(root, bundle, null);
     await writeFile(
       join(root, "investigations", bundle.id, "snapshots", `${digest}.json`),
@@ -301,17 +254,8 @@ describe("investigation snapshots", () => {
   });
 
   it("verifies pre-existing content-addressed entries before advancing latest", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const initial = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_1122334455667788",
-      state: "created" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: [],
-      evidence: [],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const initial = createdBundle("inv_1122334455667788");
     const parentDigest = await recordInvestigationSnapshot(root, initial, null);
     const next = {...initial, state: "inventoried" as const};
     const bytes = `${stableJson({
@@ -331,17 +275,8 @@ describe("investigation snapshots", () => {
   });
 
   it("allows only one child to advance an expected parent", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const initial = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_8877665544332211",
-      state: "created" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: [],
-      evidence: [],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const initial = createdBundle("inv_8877665544332211");
     const parentDigest = await recordInvestigationSnapshot(root, initial, null);
     const children = ["writer-one", "writer-two"].map((code) => ({
       ...initial,
@@ -359,17 +294,8 @@ describe("investigation snapshots", () => {
   });
 
   it("recovers an abandoned lock with malformed UTF-8 metadata", async () => {
-    const root = await mkdtemp(join(tmpdir(), "smokinggun-investigation-"));
-    const initial = {
-      schemaVersion: "smokinggun.investigation-bundle.v2" as const,
-      id: "inv_9988776655443322",
-      state: "created" as const,
-      root: ".",
-      createdAt: new Date().toISOString(),
-      reports: [],
-      evidence: [],
-      diagnostics: [],
-    };
+    const root = await temporaryStore();
+    const initial = createdBundle("inv_9988776655443322");
     const parentDigest = await recordInvestigationSnapshot(root, initial, null);
     const lock = join(root, "investigations", initial.id, ".update.lock");
     await writeFile(lock, Buffer.from([0xff]));
