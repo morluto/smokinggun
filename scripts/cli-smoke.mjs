@@ -61,14 +61,8 @@ try {
   )
     throw new Error("stable finding IDs must require their source report");
 
-  const investigation = await run([
-    entry,
-    "investigate",
-    "fixtures/corpus/typescript",
-    "--format",
-    "json",
-    "--non-interactive",
-  ]);
+  const investigateArgs = [entry, "investigate", "fixtures/corpus/typescript", "--format", "json", "--non-interactive"];
+  const investigation = await run(investigateArgs);
   const investigationValue = JSON.parse(investigation.stdout);
   if (
     investigation.code !== 0 ||
@@ -84,14 +78,7 @@ try {
   const storedScanDigest = createHash("sha256").update(storedScan).digest("hex");
   if (scanEvidence?.digest !== storedScanDigest)
     throw new Error("investigation scan evidence digest must match its stored artifact");
-  const repeatedInvestigation = await run([
-    entry,
-    "investigate",
-    "fixtures/corpus/typescript",
-    "--format",
-    "json",
-    "--non-interactive",
-  ]);
+  const repeatedInvestigation = await run(investigateArgs);
   const repeatedInvestigationValue = JSON.parse(repeatedInvestigation.stdout);
   if (
     repeatedInvestigation.code !== 0 ||
@@ -164,7 +151,7 @@ try {
   if (contextEvidence.digest !== createHash("sha256").update(storedContext).digest("hex"))
     throw new Error("context evidence digest must match its stored artifact");
 
-  const firstPlan = await run([
+  const planArgs = [
     entry,
     "investigate",
     "fixtures/corpus/typescript",
@@ -172,16 +159,9 @@ try {
     "--format",
     "json",
     "--non-interactive",
-  ]);
-  const secondPlan = await run([
-    entry,
-    "investigate",
-    "fixtures/corpus/typescript",
-    "--plan-only",
-    "--format",
-    "json",
-    "--non-interactive",
-  ]);
+  ];
+  const firstPlan = await run(planArgs);
+  const secondPlan = await run(planArgs);
   const firstPlanValue = JSON.parse(firstPlan.stdout);
   const secondPlanValue = JSON.parse(secondPlan.stdout);
   if (
@@ -451,28 +431,14 @@ try {
     },
   ];
   await writeFile(join(retryInvestigationDirectory, "bundle.json"), JSON.stringify(retainedInvestigation), "utf8");
-  const initialComparison = await run([
-    entry,
-    "compare",
-    retryBaselineArtifact,
-    retryCandidateArtifact,
-    "--format",
-    "json",
-  ]);
+  const comparisonArgs = [entry, "compare", retryBaselineArtifact, retryCandidateArtifact, "--format", "json"];
+  const initialComparison = await run(comparisonArgs);
   if (initialComparison.code !== 0)
     throw new Error(`initial investigation comparison failed: ${initialComparison.stdout}${initialComparison.stderr}`);
   const pointerAfterInitialComparison = await readFile(join(retryInvestigationDirectory, "latest.json"), "utf8");
-  const retriedComparison = await run([
-    entry,
-    "compare",
-    retryBaselineArtifact,
-    retryCandidateArtifact,
-    "--format",
-    "json",
-  ]);
+  const retriedComparison = await run(comparisonArgs);
   const pointerAfterRetriedComparison = await readFile(join(retryInvestigationDirectory, "latest.json"), "utf8");
   if (
-    initialComparison.code !== 0 ||
     retriedComparison.code !== 0 ||
     JSON.parse(retriedComparison.stdout).schemaVersion !== "smokinggun.comparison.v2" ||
     initialComparison.stderr.length !== 0 ||
