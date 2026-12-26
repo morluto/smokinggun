@@ -61,7 +61,9 @@ describe("configuration", () => {
   });
 
   it("accepts the fail-on policy from the environment", async () => {
-    const result = await loadConfig({cwd: await temporaryDirectory()}, {SMOKINGGUN_FAIL_ON: "high"});
+    const cwd = await temporaryDirectory();
+    await writeFile(join(cwd, "smokinggun.config.json"), "{}");
+    const result = await loadConfig({cwd}, {SMOKINGGUN_FAIL_ON: "high"});
     expect(result).toMatchObject({failOn: "high"});
   });
 
