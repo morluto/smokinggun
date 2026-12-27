@@ -144,17 +144,19 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
 
 /** Extract the callee identifier from a call-expression node. */
 function findCalleeName(node: Node, javascript: boolean): string | undefined {
-  const callee =
+  let callee =
     node.childForFieldName("function") ??
     node.childForFieldName("name") ??
     node.childForFieldName("method") ??
     node.childForFieldName("callee") ??
     node.namedChildren.find((child) => !isArgumentContainer(child.type));
   if (callee === undefined || callee.type === "subscript_expression") return undefined;
+  if (javascript) callee = unwrap(callee);
   if (javascript && callee.type === "member_expression") {
     const method = callee.childForFieldName("property")?.text;
     if (method === "call" || method === "apply") {
-      const target = callee.childForFieldName("object");
+      const object = callee.childForFieldName("object");
+      const target = object && unwrap(object);
       return target?.type === "member_expression" ? target.childForFieldName("property")?.text : undefined;
     }
     return method;
@@ -212,6 +214,15 @@ const expressionWrappers = new Set([
   "type_assertion",
   "non_null_expression",
 ]);
+
+function unwrap(node: Node): Node {
+  while (expressionWrappers.has(node.type)) {
+    const child = node.namedChildren.find((n) => !n.isExtra && n.type !== "type_arguments");
+    if (!child) break;
+    node = child;
+  }
+  return node;
+}
 
 function functionDepth(node: Node, depth: number): number {
   let expression = node;

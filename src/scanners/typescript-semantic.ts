@@ -287,16 +287,24 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
   };
 }
 
+function isWrapper(node: ts.Node) {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  );
+}
+
+function unwrap(expression: ts.Expression): ts.Expression {
+  while (isWrapper(expression)) expression = expression.expression;
+  return expression;
+}
+
 function functionDepth(node: ts.Node, depth: number): number {
   let expression = node;
-  while (
-    ts.isParenthesizedExpression(expression.parent) ||
-    ts.isAsExpression(expression.parent) ||
-    ts.isSatisfiesExpression(expression.parent) ||
-    ts.isTypeAssertionExpression(expression.parent) ||
-    ts.isNonNullExpression(expression.parent)
-  )
-    expression = expression.parent;
+  while (isWrapper(expression.parent)) expression = expression.parent;
   const member = expression.parent;
   if (
     ts.isPropertyAccessExpression(member) &&
@@ -365,11 +373,13 @@ function makeFinding(
 }
 
 function collectionCall(node: ts.CallExpression) {
-  const callee = node.expression;
+  const callee = unwrap(node.expression);
   if (ts.isPropertyAccessExpression(callee)) {
     const name = callee.name.text;
-    if ((name === "call" || name === "apply") && ts.isPropertyAccessExpression(callee.expression))
-      return {name: callee.expression.name.text, receiver: node.arguments[0]};
+    if (name === "call" || name === "apply") {
+      const target = unwrap(callee.expression);
+      if (ts.isPropertyAccessExpression(target)) return {name: target.name.text, receiver: node.arguments[0]};
+    }
     return {name, receiver: callee.expression};
   }
   return {name: ts.isIdentifier(callee) ? callee.text : undefined, receiver: undefined};

@@ -149,10 +149,14 @@ it("distinguishes direct constructors and borrowed methods from deferred argumen
     "  new Task(function () { refs.sort(); });",
     "  Array.prototype.includes.call(items, row);",
     "  Array.prototype.sort.apply(items, []);",
-    "  Array.prototype.map.call(items, project);",
+    "  Array.prototype.map.call(other, project);",
     "  sort.run.call(items);",
     "  items.filter.bind(items);",
+    "  (Array.prototype.includes).call(items, row);",
+    "  (Array.prototype.sort as Sorter).apply(words, []);",
     "}",
+    "export {}; declare global { interface Array<T> {length: number} }",
+    "declare const items: number[], words: string[], other: number;",
   ].join("\n");
   const structural = await scanWithTreeSitter(path, text);
   expect(structural.coverage.status).toBe("complete");
@@ -161,7 +165,16 @@ it("distinguishes direct constructors and borrowed methods from deferred argumen
     [4, "membership-in-loop"],
     [5, "sort-in-loop"],
     [6, "repeated-scan"],
+    [9, "membership-in-loop"],
+    [10, "sort-in-loop"],
   ]);
   const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
-  expect(semantic.findings.map((f) => f.location.startLine)).toEqual([2, 4, 5, 6]);
+  expect(semantic.findings.map((f) => f.location.startLine)).toEqual([2, 4, 5, 6, 9, 10]);
+  expect(semantic.findings.slice(1).map((f) => [f.confidence, f.assumptions[0]])).toEqual([
+    ["type-informed", "receiver type: number[]"],
+    ["type-informed", "receiver type: number[]"],
+    ["candidate", "receiver type was unknown"],
+    ["type-informed", "receiver type: number[]"],
+    ["type-informed", "receiver type: string[]"],
+  ]);
 });
