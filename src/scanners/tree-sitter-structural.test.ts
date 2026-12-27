@@ -108,3 +108,35 @@ it("looks through type-only wrappers on callbacks and immediate invocations", as
     expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 3, 4, 6, 8]);
   }
 });
+
+it("uses the C# generic method name and ignores type argument names", async () => {
+  const result = await scanWithTreeSitter(
+    "test.cs",
+    [
+      "class C { void M() { foreach (var row in rows) {",
+      "  Enumerable.Contains<Item>(items, row);",
+      "  Factory.Create<Sort>();",
+      "} } }",
+    ].join("\n"),
+  );
+  expect(result.coverage.status).toBe("complete");
+  expect(result.findings.map((f) => [f.location.startLine, f.ruleId])).toEqual([[2, "membership-in-loop"]]);
+});
+
+it("evaluates method and parameter decorators when the class is defined", async () => {
+  const path = "decorators.ts";
+  const text = [
+    "for (const row of rows) { class C {",
+    "  @decorate(refs.sort())",
+    "  method(@decorate(refs.includes(row)) x = refs.sort()) {",
+    "    refs.sort();",
+    "  }",
+    "} }",
+  ].join("\n");
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  for (const result of [structural, semantic]) {
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([2, 3]);
+  }
+});

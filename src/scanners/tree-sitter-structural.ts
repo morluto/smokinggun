@@ -45,7 +45,7 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
   const findings: FindingV2[] = [];
   const seen = new Set<string>();
   const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
-  const visit = (node: Node, depth: number): void => {
+  const visit = (node: Node, depth: number, decoratorDepth = depth): void => {
     const loopDepth = javascript && functionTypes.has(node.type) ? functionDepth(node, depth) : depth;
     const isLoop = loopTypes.has(node.type);
     if (loopDepth > 0 && isLoop)
@@ -123,7 +123,10 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
       }
     }
     for (const [index, child] of node.namedChildren.entries()) {
-      if (child.type === "computed_property_name") visit(child, depth);
+      if (child.type === "decorator") visit(child, decoratorDepth);
+      else if (child.type === "formal_parameters") visit(child, loopDepth, depth);
+      else if (node.type === "formal_parameters") visit(child, loopDepth, decoratorDepth);
+      else if (child.type === "computed_property_name") visit(child, depth);
       else if (node.type === "generator_function" && child.type === "statement_block") visit(child, 0);
       else visit(child, isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth);
     }
@@ -164,7 +167,13 @@ function lastIdentifier(node: Node): string | undefined {
   ) {
     return node.text;
   }
-  if (isArgumentContainer(node.type) || callTypes.has(node.type)) return undefined;
+  if (
+    node.type === "type_argument_list" ||
+    node.type === "type_arguments" ||
+    isArgumentContainer(node.type) ||
+    callTypes.has(node.type)
+  )
+    return undefined;
   const children = node.namedChildren;
   for (let index = children.length - 1; index >= 0; index--) {
     const child = children[index];

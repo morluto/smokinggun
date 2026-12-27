@@ -145,7 +145,7 @@ function scanPreparedTypeScript(
       )
         continue;
       const relativePath = portablePath(relative(absoluteRoot, sourceFile.fileName));
-      const visit = (node: ts.Node, depth: number): void => {
+      const visit = (node: ts.Node, depth: number, decoratorDepth = depth): void => {
         const loopDepth = ts.isFunctionLike(node) ? functionDepth(node, depth) : depth;
         signal?.throwIfAborted();
         const setup = ts.isForStatement(node)
@@ -183,7 +183,9 @@ function scanPreparedTypeScript(
           }
         }
         ts.forEachChild(node, (child) => {
-          if (ts.isComputedPropertyName(child)) visit(child, depth);
+          if (ts.isDecorator(child)) visit(child, decoratorDepth);
+          else if (ts.isParameter(child)) visit(child, loopDepth, depth);
+          else if (ts.isComputedPropertyName(child)) visit(child, depth);
           // Generator parameters run on invocation, but the body waits for next().
           else if (ts.isFunctionExpression(node) && node.asteriskToken && child === node.body) visit(child, 0);
           else visit(child, child === setup ? loopDepth : nextDepth);
