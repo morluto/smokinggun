@@ -183,3 +183,25 @@ describe("standard benchmark importers", () => {
     expect(result).toMatchObject({code: "invalid-jmh"});
   });
 });
+
+it("imports large pyperf and JMH runs without expanding samples into function arguments", () => {
+  const values = Array<number>(150_000).fill(1);
+  values[0] = 2;
+  for (const result of [
+    importBenchmark({benchmarks: [{name: "large", runs: [{values}]}]}, {tool: "pyperf"}),
+    importBenchmark([{benchmark: "large", primaryMetric: {scoreUnit: "s/op", rawData: [values]}}], {tool: "jmh"}),
+  ]) {
+    if ("code" in result) throw new Error(result.message);
+    const samples = result.records[0]?.samplesMs;
+    expect(samples).toHaveLength(values.length);
+    expect(samples?.[0]).toBe(2000);
+    expect(samples?.at(-1)).toBe(1000);
+  }
+});
+
+it("rejects partial JMH imports when a benchmark lacks a primary measurement", () => {
+  const valid = {benchmark: "ok", primaryMetric: {scoreUnit: "ms/op", score: 1}};
+  for (const missing of [{benchmark: "lost"}, {benchmark: "lost", primaryMetric: {scoreUnit: "ms/op", rawData: []}}]) {
+    expect(importBenchmark([valid, missing], {tool: "jmh"})).toMatchObject({code: "invalid-jmh"});
+  }
+});

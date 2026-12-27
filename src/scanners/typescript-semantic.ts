@@ -1,3 +1,4 @@
+import {iterationMethods} from "./loop-context.js";
 import {createHash} from "node:crypto";
 import {existsSync} from "node:fs";
 import {relative, resolve} from "node:path";
@@ -144,8 +145,14 @@ function scanPreparedTypeScript(
       )
         continue;
       const relativePath = portablePath(relative(absoluteRoot, sourceFile.fileName));
-      const visit = (node: ts.Node, loopDepth: number): void => {
+      const visit = (node: ts.Node, depth: number, decoratorDepth = depth): void => {
+        const loopDepth = ts.isFunctionLike(node) ? functionDepth(node, depth) : depth;
         signal?.throwIfAborted();
+        const setup = ts.isForStatement(node)
+          ? node.initializer
+          : ts.isForOfStatement(node) || ts.isForInStatement(node)
+            ? node.expression
+            : undefined;
         const nextDepth = loopDepth + (isLoop(node) ? 1 : 0);
         if (loopDepth > 0 && ts.isCallExpression(node)) {
           const name = callName(node);
@@ -175,7 +182,14 @@ function scanPreparedTypeScript(
             );
           }
         }
-        ts.forEachChild(node, (child) => visit(child, nextDepth));
+        ts.forEachChild(node, (child) => {
+          if (ts.isDecorator(child)) visit(child, decoratorDepth);
+          else if (ts.isParameter(child)) visit(child, loopDepth, depth);
+          else if (ts.isComputedPropertyName(child)) visit(child, depth);
+          // Generator parameters run on invocation, but the body waits for next().
+          else if (ts.isFunctionExpression(node) && node.asteriskToken && child === node.body) visit(child, 0);
+          else visit(child, child === setup ? loopDepth : nextDepth);
+        });
       };
       visit(sourceFile, 0);
     }
@@ -274,16 +288,34 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
   };
 }
 
-const collectionOperationNames = new Set([
-  "find",
-  "findIndex",
-  "includes",
-  "indexOf",
-  "filter",
-  "map",
-  "reduce",
-  "sort",
-]);
+function functionDepth(node: ts.Node, depth: number): number {
+  let expression = node;
+  while (
+    ts.isParenthesizedExpression(expression.parent) ||
+    ts.isAsExpression(expression.parent) ||
+    ts.isSatisfiesExpression(expression.parent) ||
+    ts.isTypeAssertionExpression(expression.parent) ||
+    ts.isNonNullExpression(expression.parent)
+  )
+    expression = expression.parent;
+  const member = expression.parent;
+  if (
+    ts.isPropertyAccessExpression(member) &&
+    member.expression === expression &&
+    (member.name.text === "call" || member.name.text === "apply")
+  )
+    return ts.isCallExpression(member.parent) && member.parent.expression === member ? depth : 0;
+  const call = member;
+  if (!ts.isCallExpression(call)) return 0;
+  if (call.expression === expression) return depth;
+  return call.arguments[0] === expression &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    iterationMethods.has(call.expression.name.text)
+    ? depth + 1
+    : 0;
+}
+
+const collectionOperationNames = new Set([...iterationMethods, "includes", "indexOf"]);
 const collectionTypePattern = /(?:\[\]|Array<|ReadonlyArray<|Set<|Map<|string)/;
 
 function makeFinding(

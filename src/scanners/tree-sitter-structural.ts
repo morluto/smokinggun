@@ -1,3 +1,4 @@
+import {isLoopSetupOrExit, isMembershipOperator, iterationMethods} from "./loop-context.js";
 import type {Node} from "web-tree-sitter";
 import {inspectWithTreeSitter, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
 import {makeFinding} from "./structural-finding.js";
@@ -43,10 +44,11 @@ export async function scanWithTreeSitter(
 function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
   const findings: FindingV2[] = [];
   const seen = new Set<string>();
-  const visit = (node: Node, loopDepth: number): void => {
-    const nested = loopDepth > 0 && loopTypes.has(node.type);
-    const currentDepth = loopDepth + (loopTypes.has(node.type) ? 1 : 0);
-    if (nested)
+  const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+  const visit = (node: Node, depth: number, decoratorDepth = depth): void => {
+    const loopDepth = javascript && functionTypes.has(node.type) ? functionDepth(node, depth) : depth;
+    const isLoop = loopTypes.has(node.type);
+    if (loopDepth > 0 && isLoop)
       add(
         makeFinding(
           path,
@@ -105,7 +107,7 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
         node.type === "binary_expression" ||
         node.type === "binary_expression_inner"
       ) {
-        if (hasMembershipOperator(node)) {
+        if (node.children.some(isMembershipOperator)) {
           add(
             makeFinding(
               path,
@@ -120,7 +122,14 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
         }
       }
     }
-    for (const child of node.namedChildren) visit(child, currentDepth);
+    for (const [index, child] of node.namedChildren.entries()) {
+      if (child.type === "decorator") visit(child, decoratorDepth);
+      else if (child.type === "formal_parameters") visit(child, loopDepth, depth);
+      else if (node.type === "formal_parameters") visit(child, loopDepth, decoratorDepth);
+      else if (child.type === "computed_property_name") visit(child, depth);
+      else if (node.type === "generator_function" && child.type === "statement_block") visit(child, 0);
+      else visit(child, isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth);
+    }
   };
   visit(root, 0);
   return findings;
@@ -141,17 +150,12 @@ function findCalleeName(node: Node): string | undefined {
     node.childForFieldName("method") ??
     node.childForFieldName("callee") ??
     node.namedChildren.find((child) => !isArgumentContainer(child.type));
-  if (callee === undefined) return undefined;
-  const names: string[] = [];
-  collectIdentifierNames(callee, names);
-  for (let index = names.length - 1; index >= 0; index -= 1) {
-    const name = names[index];
-    if (name !== undefined && isKnownCollectionMethod(name)) return name;
-  }
-  return names.at(-1);
+  if (callee === undefined || callee.type === "subscript_expression") return undefined;
+  // A receiver named "map" or "sort" says nothing about the invoked method.
+  return lastIdentifier(callee);
 }
 
-function collectIdentifierNames(node: Node, names: string[]): void {
+function lastIdentifier(node: Node): string | undefined {
   if (
     node.type === "identifier" ||
     node.type === "property_identifier" ||
@@ -161,45 +165,78 @@ function collectIdentifierNames(node: Node, names: string[]): void {
     node.type === "name" ||
     node.type === "constant"
   ) {
-    names.push(node.text);
-    return;
+    return node.text;
   }
-  if (isArgumentContainer(node.type)) return;
-  for (const child of node.namedChildren) collectIdentifierNames(child, names);
+  if (
+    node.type === "type_argument_list" ||
+    node.type === "type_arguments" ||
+    isArgumentContainer(node.type) ||
+    callTypes.has(node.type)
+  )
+    return undefined;
+  const children = node.namedChildren;
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (child === undefined) continue;
+    const name = lastIdentifier(child);
+    if (name !== undefined) return name;
+  }
+  return undefined;
 }
 
 function isArgumentContainer(type: string): boolean {
   return type === "arguments" || type === "argument_list" || type === "value_arguments";
 }
 
-function isKnownCollectionMethod(name: string): boolean {
-  return isSortMethod(name) || isTransformMethod(name) || isMembershipMethod(name);
+const functionTypes = new Set([
+  "function_declaration",
+  "function_expression",
+  "arrow_function",
+  "method_definition",
+  "generator_function",
+  "generator_function_declaration",
+]);
+
+const expressionWrappers = new Set([
+  "parenthesized_expression",
+  "as_expression",
+  "satisfies_expression",
+  "type_assertion",
+  "non_null_expression",
+]);
+
+function functionDepth(node: Node, depth: number): number {
+  let expression = node;
+  while (expression.parent && expressionWrappers.has(expression.parent.type)) expression = expression.parent;
+  const parent = expression.parent;
+  if (parent?.type === "member_expression") {
+    const method = parent.childForFieldName("property")?.text;
+    const call = parent.parent;
+    return (method === "call" || method === "apply") &&
+      call?.type === "call_expression" &&
+      call.childForFieldName("function")?.id === parent.id
+      ? depth
+      : 0;
+  }
+  if (parent?.type === "call_expression" && parent.childForFieldName("function")?.id === expression.id) return depth;
+  if (parent?.type !== "arguments" || parent.namedChildren.find((child) => !child.isExtra)?.id !== expression.id)
+    return 0;
+  const callee = parent.parent?.childForFieldName("function");
+  const method = callee?.childForFieldName("property")?.text;
+  return method !== undefined && iterationMethods.has(method) ? depth + 1 : 0;
 }
 
 function isSortMethod(name: string): boolean {
   const normalized = name.toLowerCase();
-  return normalized === "sort" || normalized === "sorted";
+  return normalized === "sort" || normalized === "sorted" || normalized === "tosorted";
 }
 
 function isTransformMethod(name: string): boolean {
-  return ["filter", "map", "reduce", "some", "every"].includes(name.toLowerCase());
+  return ["filter", "map", "reduce", "some", "every", "foreach", "flatmap", "reduceright"].includes(name.toLowerCase());
 }
 
 function isMembershipMethod(name: string): boolean {
-  return ["includes", "indexof", "find", "findindex", "contains", "in_array"].includes(name.toLowerCase());
-}
-
-/** Check if a binary/comparison node has a structural membership operator (not in string content). */
-function hasMembershipOperator(node: Node): boolean {
-  for (const child of node.children) {
-    if (child.type === "in" || child.text === "in") return true;
-    if (
-      child.type === "comparison_operator" ||
-      child.type === "binary_expression" ||
-      child.type === "binary_expression_inner"
-    ) {
-      if (hasMembershipOperator(child)) return true;
-    }
-  }
-  return false;
+  return ["includes", "indexof", "find", "findindex", "findlast", "findlastindex", "contains", "in_array"].includes(
+    name.toLowerCase(),
+  );
 }
