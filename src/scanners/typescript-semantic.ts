@@ -182,7 +182,9 @@ function scanPreparedTypeScript(
             );
           }
         }
-        ts.forEachChild(node, (child) => visit(child, child === setup ? loopDepth : nextDepth));
+        ts.forEachChild(node, (child) =>
+          visit(child, ts.isComputedPropertyName(child) ? depth : child === setup ? loopDepth : nextDepth),
+        );
       };
       visit(sourceFile, 0);
     }
@@ -284,7 +286,14 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
 function functionDepth(node: ts.Node, depth: number): number {
   let expression = node;
   while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
-  const call = expression.parent;
+  const member = expression.parent;
+  if (
+    ts.isPropertyAccessExpression(member) &&
+    member.expression === expression &&
+    (member.name.text === "call" || member.name.text === "apply")
+  )
+    return ts.isCallExpression(member.parent) && member.parent.expression === member ? depth : 0;
+  const call = member;
   if (!ts.isCallExpression(call)) return 0;
   if (call.expression === expression) return depth;
   return call.arguments[0] === expression &&

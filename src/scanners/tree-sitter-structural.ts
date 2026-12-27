@@ -123,7 +123,14 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
       }
     }
     for (const [index, child] of node.namedChildren.entries()) {
-      visit(child, isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth);
+      visit(
+        child,
+        child.type === "computed_property_name"
+          ? depth
+          : isLoop && !isLoopSetupOrExit(node, index, child)
+            ? loopDepth + 1
+            : loopDepth,
+      );
     }
   };
   visit(root, 0);
@@ -190,6 +197,15 @@ function functionDepth(node: Node, depth: number): number {
   let expression = node;
   while (expression.parent?.type === "parenthesized_expression") expression = expression.parent;
   const parent = expression.parent;
+  if (parent?.type === "member_expression") {
+    const method = parent.childForFieldName("property")?.text;
+    const call = parent.parent;
+    return (method === "call" || method === "apply") &&
+      call?.type === "call_expression" &&
+      call.childForFieldName("function")?.id === parent.id
+      ? depth
+      : 0;
+  }
   if (parent?.type === "call_expression" && parent.childForFieldName("function")?.id === expression.id) return depth;
   if (parent?.type !== "arguments" || parent.namedChildren.find((child) => !child.isExtra)?.id !== expression.id)
     return 0;

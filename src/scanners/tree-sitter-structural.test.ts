@@ -70,6 +70,11 @@ it("finds scans in inline iteration callbacks without charging deferred function
     "  function later() { refs.sort(); }",
     "  const task = () => refs.includes(row);",
     "  (() => refs.sort())();",
+    "  (function () { refs.sort(); }).call(this);",
+    "  (() => refs.sort()).apply(null, []);",
+    "  const bound = (() => refs.sort()).bind(null);",
+    "  class C { [refs.sort().join()]() { refs.sort(); } }",
+    "  const obj = { [refs.sort().join()]() { refs.sort(); } };",
     "}",
   ].join("\n");
   const path = "callbacks.ts";
@@ -77,6 +82,6 @@ it("finds scans in inline iteration callbacks without charging deferred function
   expect(structural.coverage.status).toBe("complete");
   const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
   for (const result of [structural, semantic]) {
-    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 7]);
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 7, 8, 9, 11, 12]);
   }
 });
