@@ -182,9 +182,12 @@ function scanPreparedTypeScript(
             );
           }
         }
-        ts.forEachChild(node, (child) =>
-          visit(child, ts.isComputedPropertyName(child) ? depth : child === setup ? loopDepth : nextDepth),
-        );
+        ts.forEachChild(node, (child) => {
+          if (ts.isComputedPropertyName(child)) visit(child, depth);
+          // Generator parameters run on invocation, but the body waits for next().
+          else if (ts.isFunctionExpression(node) && node.asteriskToken && child === node.body) visit(child, 0);
+          else visit(child, child === setup ? loopDepth : nextDepth);
+        });
       };
       visit(sourceFile, 0);
     }
@@ -284,7 +287,6 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
 }
 
 function functionDepth(node: ts.Node, depth: number): number {
-  if (ts.isFunctionExpression(node) && node.asteriskToken) return 0;
   let expression = node;
   while (
     ts.isParenthesizedExpression(expression.parent) ||

@@ -123,14 +123,9 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
       }
     }
     for (const [index, child] of node.namedChildren.entries()) {
-      visit(
-        child,
-        child.type === "computed_property_name"
-          ? depth
-          : isLoop && !isLoopSetupOrExit(node, index, child)
-            ? loopDepth + 1
-            : loopDepth,
-      );
+      if (child.type === "computed_property_name") visit(child, depth);
+      else if (node.type === "generator_function" && child.type === "statement_block") visit(child, 0);
+      else visit(child, isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth);
     }
   };
   visit(root, 0);
@@ -202,7 +197,6 @@ const expressionWrappers = new Set([
 ]);
 
 function functionDepth(node: Node, depth: number): number {
-  if (node.type === "generator_function") return 0;
   let expression = node;
   while (expression.parent && expressionWrappers.has(expression.parent.type)) expression = expression.parent;
   const parent = expression.parent;

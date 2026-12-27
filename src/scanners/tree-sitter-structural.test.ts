@@ -95,7 +95,9 @@ it("looks through type-only wrappers on callbacks and immediate invocations", as
     "for (const row of rows) {",
     "  ((() => refs.sort()) as Task)();",
     "  const later = (() => refs.sort()) as Task;",
-    "  (function* () { refs.sort(); })();",
+    "  (function* (x = refs.includes(row)) {",
+    "    refs.sort();",
+    "  })();",
     "}",
   ].join("\n");
   const path = "wrapped.ts";
@@ -103,6 +105,6 @@ it("looks through type-only wrappers on callbacks and immediate invocations", as
   expect(structural.coverage.status).toBe("complete");
   const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
   for (const result of [structural, semantic]) {
-    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 3, 4, 6]);
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 3, 4, 6, 8]);
   }
 });
