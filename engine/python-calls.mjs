@@ -21,6 +21,13 @@ function block(scope, text) {
   for (const name of text.match(/[\p{ID_Start}_][\p{ID_Continue}]*/gu) ?? []) bind(scope, name);
 }
 
+function shadowed(locals, name) {
+  for (let current = locals; current; current = current.parent) {
+    if (current.names.has(name)) return true;
+  }
+  return false;
+}
+
 function collect(path, source, facts, witness) {
   const bytes = Buffer.from(source);
   // Coordinates from the cursor are byte columns. Advance monotonically and
@@ -66,7 +73,7 @@ function collect(path, source, facts, witness) {
     }
     if (kind === "write") {
       const member = /^self\s*\.\s*(\w+)$/.exec(text());
-      if (scope.cls && member) {
+      if (scope.cls && member && !shadowed(parent.locals, "self")) {
         const writes = scope.cls.writes;
         writes.set(member[1], role === "indexed" && scope.name === "__init__" && !writes.has(member[1]));
       }
@@ -136,13 +143,7 @@ function collect(path, source, facts, witness) {
         throw new Error("Missing Python call context. Rebuild the native worker.");
       const callee = text();
       const receiver = kind === "call" ? callee : "self";
-      let hidden = false;
-      for (let current = locals; current; current = current.parent) {
-        if (current.names.has(receiver)) {
-          hidden = true;
-          break;
-        }
-      }
+      const hidden = shadowed(locals, receiver);
       module.calls.push({
         scope,
         awaited: parent.awaiting && depth === parent.depth + 1,

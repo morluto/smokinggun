@@ -470,7 +470,15 @@ const char *sg_local(bool first) {
       if (!role || strcmp(role, "left"))
         goto advance;
     }
-    if (is(target, "subscript") || is(target, "attribute"))
+    // Attribute targets mutate the receiver without binding its name.
+    // Report writes alongside comprehension locals, including unpacking.
+    if (is(target, "attribute")) {
+      if (facts && !loop)
+        printf("@%u 1 0 write - %u %u\n", depth + 1,
+               ts_node_start_byte(target), ts_node_end_byte(target));
+      goto advance;
+    }
+    if (is(target, "subscript"))
       goto advance;
     if (is(target, "identifier")) {
       if (facts && !loop)

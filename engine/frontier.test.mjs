@@ -235,6 +235,31 @@ test("Python call witnesses respect comprehension scope and eager evaluation", a
   );
 });
 
+test("Python comprehension targets can overwrite instance methods", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "dispatch.py";
+  for (const [target, expected, setup = ""] of [
+    ["self.search", 0],
+    ["x, (self.search, y)", 0],
+    ["x in rows for self.search", 0],
+    ["self.handlers[x]", 1],
+    ["self.other", 1],
+    ["x", 1, "[None for self, self.search in pairs]"],
+    ["x", 1, "(None for self.search in funcs)"],
+  ]) {
+    const source = [
+      "class Index:",
+      "    def search(self, x): return x in values",
+      "    def use(self, funcs):",
+      "        " + setup,
+      "        return [self.search(0) for " + target + " in funcs]",
+    ].join("\n");
+    const {hotspots} = await session.update([{path, source}], {calls: true});
+    assert.equal(hotspots.length, expected, target);
+  }
+});
+
 test("call analysis respects lexical shadowing, loop setup, callbacks and indexed lookups", async (t) => {
   const session = new Session();
   t.after(() => session.close());
