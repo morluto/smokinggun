@@ -99,7 +99,8 @@ export function prepareSnapshotTypeScriptAnalysis(
       // Parsing options are fixed for this host. A new program still resolves
       // imports and globals against the complete current snapshot.
       const prior = syntax?.get(source.input);
-      if (!createNew && prior && prior.fileName === fileName && prior.text === source.text) return prior;
+      // TypeScript stores forward slashes on Windows, including in fileName.
+      if (!createNew && prior && resolve(prior.fileName) === fileName && prior.text === source.text) return prior;
       const parsed = ts.createSourceFile(fileName, source.text, languageVersion, true);
       syntax?.set(source.input, parsed);
       return parsed;
