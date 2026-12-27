@@ -104,6 +104,30 @@ Use `scanRepository(root, {selection: parseScannerSelection(["structural"]), sco
 
 For a separate parity check, take regular files from `git ls-files -z '*.mts' '*.cts' '*.kts'` in the seven checkouts with tracked aliases, including Microsoft TypeScript. Hash `JSON.stringify` of the ordered array of `{path, source}` with UTF-8 source. Compare each native `Session.update` result and each structural entry from `scanBloodBatch` with `scanWithTreeSitter`. All 339 results matched, including three partial parses and 61 findings. This check includes auxiliary files excluded by the runtime profile.
 
+## Reusing source digests
+
+A native session can receive the same file objects on every keystroke. Rehashing all their strings consumed CPU even when no parser ran. For the last successful snapshot the session keeps a weak map from each input object to its exact text and digest. A hit requires both the same object and equal string content. Changes to the path still go through the path cache. A failed update never commits the new map. Closing the session discards it. Mutating a retained input object can keep its previous string alive until the next successful update or close.
+
+[Paired results](input-reuse.json) compare fc7ac8f and the revised session on Linux. We collected structural and Python results and disabled the optional call graph. Median times in milliseconds cover the complete update, including detached output copies. Discovery and validation are outside the timer.
+
+| Checkout | Files | Unchanged | One edit | Fresh wrappers |
+| --- | ---: | ---: | ---: | ---: |
+| Django | 911 | 19.91 → 8.75 | 17.70 → 10.80 | 17.02 → 20.12 |
+| pandas | 390 | 19.52 → 5.03 | 20.66 → 6.80 | 18.98 → 19.30 |
+| ESLint | 454 | 7.28 → 2.91 | 9.45 → 3.92 | 6.45 → 6.92 |
+| Cargo | 355 | 10.68 → 3.45 | 10.71 → 4.94 | 11.36 → 10.16 |
+
+Each case used four warmups followed by 16 measurements per process, running the two builds in both orders. All four snapshot digests and ordered result sequences matched across builds. Only the edited file was parsed on an edit. The other cases parsed zero files. Fresh objects miss the weak map and still pay for its bookkeeping. This optimization targets in-memory clients that reuse input objects. It does not speed up a one-shot CLI scan.
+
+Build both revisions. Run the following in fresh processes, once as written and once with the absolute path to the baseline's engine/incremental.mjs in INPUT_SESSION. Repeat in reverse order. The JSON includes the original input digest, a digest of the sequence of output digests, all 768 timings grouped by round, and process order. Each p90 is the 29th ordered sample out of 32. Peak RSS covers the benchmark host. The recorded runs loaded already captured inputs, while the reproduction command also includes capture in its process peak.
+
+```sh
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../django .py
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../pandas .py
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../eslint
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../cargo
+```
+
 ## Swift file order
 
 The previous scanner returned one nested-loop finding on the first input and zero on the third, identical input. It reported the third parse as partial. The middle file is valid Swift with a raw string interpolation.

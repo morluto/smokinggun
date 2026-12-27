@@ -37,6 +37,7 @@ async function updateCalls(snapshot, cache, previous, worker, stats, signal) {
 // consumes the snapshot separately and never invalidates structural trees.
 export class Session {
   #cache = new Map();
+  #inputs = new WeakMap();
   #pool = new Pool();
   #calls = new CallWorker();
   #active;
@@ -45,6 +46,7 @@ export class Session {
     this.#active?.abort();
     this.#pool.close();
     this.#calls.close();
+    this.#inputs = new WeakMap();
     this.#cache.clear();
     this.#groups = undefined;
   }
@@ -58,11 +60,20 @@ export class Session {
       const snapshot = calls ? [] : undefined;
       const next = new Map(),
         selected = [];
-      for (const {path, source} of files) {
+      const inputs = new WeakMap();
+      for (const file of files) {
+        const {path, source} = file;
         if (next.has(path)) throw new Error("Duplicate path: " + path);
         const collect = calls && grammarLanguageForPath(path) === "python";
         if (snapshot && (collect || isTypeScriptPath(path))) snapshot.push({path, source});
-        const digest = createHash("sha256").update(source, "utf16le").digest("hex");
+        // The caller may reuse a record and replace its text. Only reuse a
+        // digest for an identical immutable string, never for a mutable buffer.
+        const previous = this.#inputs.get(file);
+        const digest =
+          previous && previous.source === source
+            ? previous.digest
+            : createHash("sha256").update(source, "utf16le").digest("hex");
+        if (typeof source === "string") inputs.set(file, {source, digest});
         const old = this.#cache.get(path);
         if (old?.digest === digest && (!collect || old.row.facts)) next.set(path, old);
         else {
@@ -81,6 +92,7 @@ export class Session {
         results.push(entry.structural);
         if (entry.python) python.set(path, entry.python);
       }
+      this.#inputs = inputs;
       this.#cache = next;
       this.#groups = analysis?.groups;
       if (!this.#groups?.size) this.#calls.close();
