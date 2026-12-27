@@ -45,26 +45,7 @@ export async function scanPythonSemantic(
               const idKey = `${line}\0${kind}`;
               if (!seen.has(idKey)) {
                 seen.add(idKey);
-                findings.push({
-                  ...makeFinding(
-                    path,
-                    line,
-                    "python-collection-membership-in-loop",
-                    "medium",
-                    kind === "unknown"
-                      ? "Python semantic analysis found membership inside a loop, but the collection type is unresolved."
-                      : `Python semantic analysis inferred a ${kind} membership collection inside a loop.`,
-                    "Confirm equality, mutation, and ordering semantics before replacing the collection with an indexed lookup.",
-                    [
-                      kind === "unknown" ? "collection type was unresolved" : `collection inferred as ${kind}`,
-                      "the loop and collection sizes were not measured",
-                    ],
-                  ),
-                  scanner: pythonSemanticScannerId,
-                  scannerVersion: pythonSemanticScannerVersion,
-                  confidence: kind === "unknown" ? "candidate" : "type-informed",
-                  claimClass: "theoretical-estimate",
-                });
+                findings.push(pythonMembershipFinding(path, line, kind));
               }
             }
           }
@@ -84,21 +65,48 @@ export async function scanPythonSemantic(
     },
     signal,
   );
+  return pythonResult(result.coverage, result._tag === "inspected" ? result.value : []);
+}
+
+export function pythonResult(coverage: ParseCoverage, findings: readonly FindingV2[]): PythonSemanticResult {
   return {
-    findings: result._tag === "inspected" ? result.value : [],
-    coverage: result.coverage,
+    findings,
+    coverage,
     diagnostics:
-      result.coverage.status === "complete"
+      coverage.status === "complete"
         ? []
         : [
             {
               schemaVersion: "smokinggun.problem.v1",
               code: "python-semantic-coverage",
-              message: `Python semantic coverage is ${result.coverage.status}.`,
-              detail: result.coverage.error,
+              message: `Python semantic coverage is ${coverage.status}.`,
+              detail: coverage.error,
               recovery: "Inspect the Python file or rerun with a complete pinned grammar.",
             },
           ],
+  };
+}
+
+export function pythonMembershipFinding(path: string, line: number, kind: "unknown" | "linear"): FindingV2 {
+  return {
+    ...makeFinding(
+      path,
+      line,
+      "python-collection-membership-in-loop",
+      "medium",
+      kind === "unknown"
+        ? "Python semantic analysis found membership inside a loop, but the collection type is unresolved."
+        : `Python semantic analysis inferred a ${kind} membership collection inside a loop.`,
+      "Confirm equality, mutation, and ordering semantics before replacing the collection with an indexed lookup.",
+      [
+        kind === "unknown" ? "collection type was unresolved" : `collection inferred as ${kind}`,
+        "the loop and collection sizes were not measured",
+      ],
+    ),
+    scanner: pythonSemanticScannerId,
+    scannerVersion: pythonSemanticScannerVersion,
+    confidence: kind === "unknown" ? "candidate" : "type-informed",
+    claimClass: "theoretical-estimate",
   };
 }
 

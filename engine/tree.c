@@ -1,0 +1,479 @@
+// One parser, input buffer and live tree per worker process.
+// Frame header: grammar, slot, start, old end (UINT32_MAX for replacement),
+// payload length, optional Python call facts flag.
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <tree_sitter/api.h>
+
+#define GRAMMARS(X)                                                            \
+  X(c)                                                                         \
+  X(c_sharp)                                                                   \
+  X(cpp)                                                                       \
+  X(go)                                                                        \
+  X(java)                                                                      \
+  X(javascript)                                                                \
+  X(kotlin) X(php) X(python) X(ruby) X(rust) X(swift) X(tsx) X(typescript)
+#define DECLARE(g) extern const TSLanguage *tree_sitter_##g(void);
+GRAMMARS(DECLARE)
+
+static TSParser *parser;
+static TSTree *tree;
+static TSTreeCursor cursor;
+static TSNode node;
+static char *source;
+static char *scratch;
+static uint32_t depth;
+static bool js;
+
+static const TSLanguage *language(const char *name) {
+#define SELECT(g)                                                              \
+  if (!strcmp(name, #g))                                                       \
+    return tree_sitter_##g();
+  GRAMMARS(SELECT)
+  return NULL;
+}
+
+// Slot zero is for one-shot or oversized inputs. Other slots are assigned by
+// the host, which owns the corresponding UTF-8 prefix/suffix calculation.
+enum { SLOTS = 17, MAX_CACHE_BYTES = 65536, MAX_INPUT = 64 * 1024 * 1024 };
+typedef struct {
+  TSTree *tree;
+  char *bytes;
+  unsigned length;
+} Document;
+static Document documents[SLOTS + 1];
+static Document *current;
+static bool incremental, python, facts;
+
+static TSPoint point_after(TSPoint point, const char *bytes, unsigned start,
+                           unsigned end) {
+  for (unsigned i = start; i < end; i++) {
+    if (bytes[i] == '\n') {
+      point.row++;
+      point.column = 0;
+    } else
+      point.column++;
+  }
+  return point;
+}
+
+static void release(Document *doc) {
+  if (doc->tree)
+    ts_tree_delete(doc->tree);
+  free(doc->bytes);
+  *doc = (Document){0};
+}
+
+int32_t sg_read(void) {
+  char line[96], name[32];
+  unsigned slot, start, end, length, collect = 0;
+  if (!fgets(line, sizeof line, stdin))
+    return feof(stdin) ? 0 : -1;
+  if (sscanf(line, "%31s %u %u %u %u %u", name, &slot, &start, &end, &length,
+             &collect) < 5 ||
+      slot > SLOTS || length > MAX_INPUT)
+    return -1;
+  const TSLanguage *lang = language(name);
+  if (!parser)
+    parser = ts_parser_new();
+  if (!lang || !parser || !ts_parser_set_language(parser, lang))
+    return -1;
+  facts = collect != 0;
+  current = &documents[slot];
+  incremental = end != UINT32_MAX;
+  if (!incremental) {
+    if (start)
+      return -1;
+    release(current);
+    end = 0;
+  } else if (!slot || !current->tree ||
+             ts_tree_language(current->tree) != lang || start > end ||
+             end > current->length)
+    return -1;
+  unsigned suffix = current->length - end, total = start + length + suffix;
+  if (total > (slot == SLOTS ? 1024 * 1024
+               : slot        ? MAX_CACHE_BYTES
+                             : MAX_INPUT))
+    return -1;
+  source = malloc((size_t)total + 1);
+  if (!source || fread(source + start, 1, length, stdin) != length)
+    return -1;
+  source[total] = 0;
+  if (incremental) {
+    memcpy(source, current->bytes, start);
+    memcpy(source + start + length, current->bytes + end, suffix);
+    TSPoint begin = point_after((TSPoint){0, 0}, source, 0, start);
+    TSInputEdit edit = {start,
+                        end,
+                        start + length,
+                        begin,
+                        point_after(begin, current->bytes, start, end),
+                        point_after(begin, source, start, start + length)};
+    ts_tree_edit(current->tree, &edit);
+  }
+  tree = ts_parser_parse_string(parser, current->tree, source, total);
+  release(current);
+  if (!tree) {
+    free(source);
+    return -1;
+  }
+  *current = (Document){tree, source, total};
+  js = !strcmp(name, "javascript") || !strcmp(name, "typescript") ||
+       !strcmp(name, "tsx");
+  python = !strcmp(name, "python");
+  node = ts_tree_root_node(tree);
+  cursor = ts_tree_cursor_new(node);
+  depth = 0;
+  return ts_node_has_error(node) ? 2 : 1;
+}
+
+void sg_finish(int32_t status) {
+  ts_tree_cursor_delete(&cursor);
+  if (current == documents)
+    release(current);
+  printf("=%d %d\n", status, incremental);
+  fflush(stdout);
+}
+
+void sg_close(void) {
+  free(scratch);
+  for (unsigned i = 0; i <= SLOTS; i++)
+    release(&documents[i]);
+  if (parser)
+    ts_parser_delete(parser);
+}
+
+// Iterative preorder. Ignore unnamed punctuation just like namedChildren in the
+// JS binding.
+uint32_t sg_next(void) {
+  if (ts_tree_cursor_goto_first_child(&cursor)) {
+    ++depth;
+    node = ts_tree_cursor_current_node(&cursor);
+    if (ts_node_is_named(node))
+      return depth;
+  }
+  while (depth) {
+    if (ts_tree_cursor_goto_next_sibling(&cursor)) {
+      node = ts_tree_cursor_current_node(&cursor);
+      if (ts_node_is_named(node))
+        return depth;
+    } else {
+      ts_tree_cursor_goto_parent(&cursor);
+      --depth;
+    }
+  }
+  return 0;
+}
+
+const char *sg_kind(void) { return ts_node_type(node); }
+const char *sg_field(void) {
+  const char *name = ts_tree_cursor_current_field_name(&cursor);
+  return name ? name : "";
+}
+bool sg_js(void) { return js; }
+void sg_emit(uint32_t rule) {
+  printf("%u %u\n", rule, ts_node_start_point(node).row + 1);
+}
+
+static TSNode field(TSNode n, const char *key) {
+  return ts_node_child_by_field_name(n, key, strlen(key));
+}
+static bool is(TSNode n, const char *key) {
+  return !ts_node_is_null(n) && !strcmp(ts_node_type(n), key);
+}
+static const char *identifier(TSNode n, bool lower) {
+  static char word[32];
+  if (ts_node_is_null(n))
+    return "";
+  unsigned start = ts_node_start_byte(n), len = ts_node_end_byte(n) - start;
+  if (len >= sizeof word)
+    return "";
+  for (unsigned i = 0; i < len; ++i) {
+    unsigned char c = source[start + i];
+    if (!c || c > 127)
+      return "";
+    word[i] = lower ? tolower(c) : c;
+  }
+  word[len] = 0;
+  return word;
+}
+
+bool sg_membership(void) {
+  uint32_t count = ts_node_child_count(node);
+  for (uint32_t i = 0; i < count; ++i) {
+    TSNode op = ts_node_child(node, i);
+    if (is(op, "in") || is(op, "not in"))
+      return true;
+  }
+  return false;
+}
+
+static bool arguments(TSNode n) {
+  return is(n, "arguments") || is(n, "argument_list") ||
+         is(n, "value_arguments");
+}
+
+static bool wrapper(TSNode n) {
+  return is(n, "parenthesized_expression") || is(n, "as_expression") ||
+         is(n, "satisfies_expression") || is(n, "type_assertion") ||
+         is(n, "non_null_expression");
+}
+
+static TSNode unwrap(TSNode n) {
+  while (wrapper(n)) {
+    TSNode child = ts_node_named_child(n, 0);
+    while (!ts_node_is_null(child) &&
+           (ts_node_is_extra(child) || is(child, "type_arguments")))
+      child = ts_node_next_named_sibling(child);
+    if (ts_node_is_null(child))
+      break;
+    n = child;
+  }
+  return n;
+}
+
+const char *sg_callee(void) {
+  TSNode n = field(node, "function");
+  if (ts_node_is_null(n))
+    n = field(node, "name");
+  if (ts_node_is_null(n))
+    n = field(node, "method");
+  if (ts_node_is_null(n))
+    n = field(node, "callee");
+  if (ts_node_is_null(n)) {
+    n = ts_node_named_child(node, 0);
+    while (arguments(n))
+      n = ts_node_next_named_sibling(n);
+  }
+  if (ts_node_is_null(n) || is(n, "subscript_expression"))
+    return "";
+  if (js) {
+    n = unwrap(n);
+    if (is(n, "member_expression")) {
+      TSNode prop = field(n, "property");
+      const char *method = identifier(prop, false);
+      if (!strcmp(method, "call") || !strcmp(method, "apply")) {
+        TSNode target = unwrap(field(n, "object"));
+        if (!is(target, "member_expression"))
+          return "";
+        prop = field(target, "property");
+      }
+      return identifier(prop, true);
+    }
+  }
+  // Search right to left, skipping argument lists and nested calls.
+  TSTreeCursor walk = ts_tree_cursor_new(n);
+  const char *result = "";
+  for (;;) {
+    TSNode item = ts_tree_cursor_current_node(&walk);
+    if (is(item, "identifier") || is(item, "property_identifier") ||
+        is(item, "field_identifier") || is(item, "method_identifier") ||
+        is(item, "simple_identifier") || is(item, "name") ||
+        is(item, "constant")) {
+      result = identifier(item, true);
+      break;
+    }
+    if (ts_node_is_named(item) && !arguments(item) &&
+        !is(item, "type_arguments") && !is(item, "type_argument_list") &&
+        !is(item, "call") && !is(item, "call_expression") &&
+        !is(item, "method_invocation") &&
+        !is(item, "call_expression_statement") &&
+        !is(item, "invocation_expression") &&
+        !is(item, "function_call_expression") &&
+        ts_tree_cursor_goto_last_child(&walk))
+      continue;
+    while (!ts_tree_cursor_goto_previous_sibling(&walk)) {
+      if (!ts_tree_cursor_goto_parent(&walk))
+        goto done;
+    }
+  }
+done:
+  ts_tree_cursor_delete(&walk);
+  return result;
+}
+
+const char *sg_callback(void) {
+  TSNode expression = node, parent = ts_node_parent(node);
+  while (wrapper(parent)) {
+    expression = parent;
+    parent = ts_node_parent(parent);
+  }
+  if (is(parent, "member_expression")) {
+    const char *method = identifier(field(parent, "property"), false);
+    TSNode call = ts_node_parent(parent);
+    return (!strcmp(method, "call") || !strcmp(method, "apply")) &&
+                   is(call, "call_expression") &&
+                   ts_node_eq(field(call, "function"), parent)
+               ? "()"
+               : "";
+  }
+  if (is(parent, "new_expression") && is(node, "function_expression") &&
+      ts_node_eq(field(parent, "constructor"), expression))
+    return "()";
+  if (is(parent, "call_expression") &&
+      ts_node_eq(field(parent, "function"), expression))
+    return "()";
+  if (!is(parent, "arguments"))
+    return "";
+  TSNode first = ts_node_named_child(parent, 0);
+  while (!ts_node_is_null(first) && ts_node_is_extra(first))
+    first = ts_node_next_named_sibling(first);
+  if (!ts_node_eq(first, expression))
+    return "";
+  TSNode call = ts_node_parent(parent);
+  if (ts_node_is_null(call))
+    return "";
+  TSNode fn = field(call, "function");
+  return ts_node_is_null(fn) ? "" : identifier(field(fn, "property"), false);
+}
+
+// Identifier views are consumed immediately by Blood's CStr.to_str().
+// The parser only sees the immutable input before traversal starts.
+bool sg_python(void) { return python; }
+static size_t capacity;
+static const char *name_of(TSNode n) {
+  if (!is(n, "identifier"))
+    return "";
+  unsigned start = ts_node_start_byte(n), length = ts_node_end_byte(n) - start;
+  if (length >= capacity) {
+    char *next = realloc(scratch, (size_t)length + 1);
+    if (!next)
+      abort();
+    scratch = next;
+    capacity = (size_t)length + 1;
+  }
+  memcpy(scratch, source + start, length);
+  scratch[length] = 0;
+  return scratch;
+}
+const char *sg_name(void) { return name_of(node); }
+const char *sg_rhs(void) {
+  TSNode right = field(node, "right");
+  if (ts_node_is_null(right))
+    return "";
+  if (is(right, "call")) {
+    const char *name = name_of(field(right, "function"));
+    if (!strcmp(name, "set") || !strcmp(name, "frozenset") ||
+        !strcmp(name, "dict") || !strcmp(name, "list") ||
+        !strcmp(name, "tuple"))
+      return name;
+    return "";
+  }
+  return ts_node_type(right);
+}
+uint32_t sg_arity(void) { return ts_node_child_count(node); }
+const char *sg_operand(uint32_t i) {
+  TSNode op = ts_node_child(node, i);
+  if (!is(op, "in") && !is(op, "not in"))
+    return "";
+  const char *name = name_of(ts_node_child(node, i + 1));
+  return *name ? name : "?";
+}
+
+// Parameters bind only their names. Annotations and defaults are evaluated
+// outside the body, so never walk their identifiers as local declarations.
+static void parameter_names(TSNode parameters) {
+  bool first = true;
+  TSTreeCursor params = ts_tree_cursor_new(parameters);
+  if (ts_tree_cursor_goto_first_child(&params))
+    do {
+      TSNode param = ts_tree_cursor_current_node(&params);
+      if (!ts_node_is_named(param) || ts_node_is_extra(param))
+        continue;
+      if (is(param, "typed_default_parameter") ||
+          is(param, "default_parameter"))
+        param = field(param, "name");
+      else if (is(param, "typed_parameter"))
+        param = ts_node_named_child(param, 0);
+      bool splat = is(param, "list_splat_pattern") ||
+                   is(param, "dictionary_splat_pattern");
+      if (splat)
+        param = ts_node_named_child(param, 0);
+      if (is(param, "identifier"))
+        printf("@%u 1 0 parameter %s %u %u\n", depth,
+               first && !splat ? "first" : "-", ts_node_start_byte(param),
+               ts_node_end_byte(param));
+      first = false;
+    } while (ts_tree_cursor_goto_next_sibling(&params));
+  ts_tree_cursor_delete(&params);
+}
+
+// Only transfer positions, never arbitrary Python source in the line protocol.
+// The host resolves these spans against its immutable snapshot.
+void sg_fact(void) {
+  if (!facts)
+    return;
+  TSNode text = node;
+  const char *kind = sg_kind(), *role = sg_field();
+  if (is(node, "assignment") || is(node, "augmented_assignment") ||
+      is(node, "for_statement") || is(node, "named_expression")) {
+    TSNode lhs = field(node, is(node, "named_expression") ? "name" : "left");
+    if (!ts_node_is_null(lhs) && !is(lhs, "subscript")) {
+      TSNode rhs = field(node, "right");
+      bool indexed =
+          is(node, "assignment") && (is(rhs, "dictionary") || is(rhs, "set"));
+      printf("@%u 1 0 %s %s %u %u\n", depth,
+             is(lhs, "attribute") ? "write" : "target",
+             indexed ? "indexed" : "-", ts_node_start_byte(lhs),
+             ts_node_end_byte(lhs));
+    }
+  }
+  if (!strcmp(role, "parameters")) {
+    parameter_names(node);
+    kind = "omit";
+  } else if (!strcmp(role, "return_type") || !strcmp(role, "type_parameters"))
+    kind = "omit";
+  else if (!strcmp(role, "alias"))
+    kind = "bind";
+  else if (is(node, "class_definition")) {
+    kind = "class";
+  } else if (is(node, "function_definition")) {
+    if (is(ts_node_child(node, 0), "async"))
+      kind = "coroutine";
+    text = field(node, "name");
+  } else if (is(node, "call")) {
+    text = field(node, "function");
+    if (!is(text, "identifier"))
+      kind = "dynamic";
+  } else if (is(node, "for_statement") || is(node, "while_statement"))
+    kind = "loop";
+  else if (is(node, "await"))
+    kind = "await";
+  else if (is(node, "block") || is(node, "else_clause"))
+    kind = "region";
+  else if (is(node, "lambda") || is(node, "decorated_definition") ||
+           is(node, "generator_expression") || is(node, "list_comprehension") ||
+           is(node, "set_comprehension") ||
+           is(node, "dictionary_comprehension"))
+    kind = "skip";
+  else if (is(node, "global_statement") || is(node, "nonlocal_statement") ||
+           is(node, "match_statement") || is(node, "delete_statement") ||
+           is(node, "type_alias_statement"))
+    kind = "opaque";
+  else if (!strcmp(role, "condition") && !is(node, "comparison_operator"))
+    kind = "region";
+  else if (!is(node, "import_from_statement") &&
+           !is(node, "import_statement") && !is(node, "yield") &&
+           !is(node, "comparison_operator"))
+    return;
+  else if (is(node, "comparison_operator")) {
+    if (sg_membership()) {
+      kind = "membership";
+      if (ts_node_child_count(node) == 3) {
+        text = ts_node_child(node, 2);
+        if (is(text, "dictionary") || is(text, "set"))
+          kind = "region";
+      }
+    } else if (!strcmp(role, "condition"))
+      kind = "region";
+    else
+      return;
+  }
+  TSPoint p = ts_node_start_point(node);
+  printf("@%u %u %u %s %s %u %u\n", depth, p.row + 1, p.column, kind,
+         *role ? role : "-", ts_node_start_byte(text),
+         is(node, "class_definition") ? ts_node_start_byte(field(node, "body"))
+                                      : ts_node_end_byte(text));
+}

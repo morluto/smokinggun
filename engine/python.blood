@@ -1,0 +1,79 @@
+namespace hotspots
+
+// A separate overlay for each Python scope or flow block. A read walks
+// outward, so branching never has to copy the entire visible environment.
+struct Binding { scope:u64, depth: u64, name: str, kind: u32 }
+struct Flow {
+    scopes: Vec<Map<str,u32>>
+    scope_depths: Vec<u64>
+    pending: Vec<Binding>
+}
+@derive(Copy)
+struct PythonFrame {
+    block_scope: bool = false
+    assignment: bool = false
+    rhs: u32 = 0
+    target_depth: u64 = 0
+    skip: bool = false
+}
+
+fn collection(s: str) -> u32 {
+    if s == "list" || s == "list_comprehension" || s == "tuple" { return 1 }
+    if s == "set" || s == "frozenset" || s == "dict" || s == "dictionary" ||
+        s == "set_comprehension" || s == "dictionary_comprehension" { return 2 }
+    0
+}
+
+fn lookup(flow: Flow, name: str) -> u32 {
+    let i = flow.scopes.len()
+    while i > 0 {
+        i -= 1
+        if flow.scopes[i].lookup_str(name) is .Some(value) { return value }
+    }
+    0
+}
+
+fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repeated: bool) -> PythonFrame needs { Tree } fails { std.Malformed, std.NotFound } {
+    // Commit assignments only after visiting their RHS, innermost first.
+    while flow.pending.len() > 0 && flow.pending[flow.pending.len()-1].depth >= depth {
+        let binding = flow.pending.pop()?
+        flow.scopes[binding.scope].insert(binding.name,binding.kind)
+    }
+    while flow.scope_depths.len() > 0 && flow.scope_depths[flow.scope_depths.len()-1] >= depth {
+        let _ = flow.scopes.pop()?
+        let _ = flow.scope_depths.pop()?
+    }
+    let state = PythonFrame {}
+    if parent.assignment || parent.skip {
+        let field = Tree.field().to_str()?
+        if parent.skip || field != "right" {
+            state.skip = true
+            state.target_depth = if parent.skip { parent.target_depth } else if field == "left" { depth-1 } else { 0 }
+            if state.target_depth > 0 && kind == "identifier" {
+                let value = if parent.assignment { parent.rhs } else { 0u32 }
+                flow.pending.push(Binding {scope:flow.scopes.len()-1,depth: state.target_depth, name:Tree.name().to_str()?,kind:value})
+            }
+            return state
+        }
+    }
+    if kind == "assignment" || kind == "annotated_assignment" || kind == "augmented_assignment" {
+        state.assignment=true
+        state.rhs=collection(Tree.rhs().to_str()?)
+    }
+    if kind == "function_definition" || kind == "lambda" || kind == "class_definition" ||
+        (parent.block_scope && kind == "block") {
+        flow.scopes.push(Map.new())
+        flow.scope_depths.push(depth)
+    }
+    state.block_scope=kind=="if_statement" || kind=="for_statement" || kind=="while_statement" ||
+        kind=="try_statement" || kind=="with_statement" || kind=="match_statement"
+    if repeated && kind=="comparison_operator" {
+        for i in 0u32..Tree.arity() {
+            let operand=Tree.operand(i).to_str()?
+            if operand=="" { continue }
+            let value=lookup(flow,operand)
+            if value!=2 { Tree.emit(if value==1 {5} else {6}) }
+        }
+    }
+    state
+}

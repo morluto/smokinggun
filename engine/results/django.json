@@ -1,0 +1,43 @@
+{
+  "repo": "django",
+  "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+  "node": "v24.24.0",
+  "files": 3054,
+  "bytes": 21069258,
+  "snapshot": "a4b11f4a43a54026513bd646d8dc8d5c7d68f1bbdb58766f7fb2b5bea2f56ead",
+  "findings": 1360,
+  "partial": 3,
+  "unavailable": 0,
+  "edit": "django/apps/config.py",
+  "rescanned": 2097,
+  "mismatches": 0,
+  "milliseconds": {
+    "capture": [
+      582.7
+    ],
+    "oracle": [
+      7440.91,
+      6266.4,
+      6312.96
+    ],
+    "one": [
+      3936.84,
+      4839.27,
+      3873.75
+    ],
+    "four": [
+      1856.95,
+      1699.46,
+      1564.69
+    ],
+    "index": [
+      1896.48
+    ],
+    "unchanged": [
+      65.6
+    ],
+    "edit": [
+      1356.14
+    ]
+  }
+}

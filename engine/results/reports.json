@@ -1,0 +1,20 @@
+[
+  {
+    "repo": "eslint",
+    "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+    "policyFindings": 212,
+    "oracleMs": 1383.6573790000002,
+    "nativeIndexMs": 516.3019130000002,
+    "nativeUnchangedMs": 186.831952,
+    "equalExcludingTimings": true
+  },
+  {
+    "repo": "django",
+    "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
+    "policyFindings": 855,
+    "oracleMs": 2247.5231430000003,
+    "nativeIndexMs": 1031.3066010000002,
+    "nativeUnchangedMs": 860.5814200000004,
+    "equalExcludingTimings": true
+  }
+]

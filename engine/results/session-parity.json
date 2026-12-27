@@ -1,0 +1,22 @@
+[
+  {
+    "repo": "eslint",
+    "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+    "snapshot": "4bb6cd220ada68237aea87be14ed83a8b3f47c8e15ee5ac1e0820c43ffe75999",
+    "files": 1490,
+    "pythonFiles": 0,
+    "findings": 362,
+    "partial": 8,
+    "mismatches": 0
+  },
+  {
+    "repo": "vscode",
+    "revision": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "snapshot": "626e153a38f4b9be9cfda492c46595e6d584d5bcc2e4603148822b87b9b720a1",
+    "files": 16419,
+    "pythonFiles": 9,
+    "findings": 17514,
+    "partial": 69,
+    "mismatches": 0
+  }
+]

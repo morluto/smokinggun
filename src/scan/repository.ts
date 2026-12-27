@@ -3,9 +3,10 @@ import {relative, resolve} from "node:path";
 import {execa} from "execa";
 import {type CoverageRecordV1, type FindingV2, type ProblemV1, type ScanReportV2} from "../protocol/index.js";
 import {grammarLanguageForPath, parseWithTreeSitter} from "../parsers/tree-sitter-runtime.js";
-import {scanWithTreeSitter} from "../scanners/tree-sitter-structural.js";
+import {scanWithTreeSitter, type TreeStructuralResult} from "../scanners/tree-sitter-structural.js";
 import {
   scanPythonSemantic,
+  type PythonSemanticResult,
   pythonSemanticScannerId,
   pythonSemanticScannerVersion,
 } from "../scanners/python-semantic.js";
@@ -81,6 +82,11 @@ export type ScanOptions = {
   readonly maxFindings?: number;
   readonly signal?: AbortSignal;
   readonly sourceCaptureLimits?: SourceCaptureLimits;
+  /** Optional structural backend. Only the immutable selected sources enter the batch. */
+  readonly structuralBatch?: (
+    files: ReadonlyArray<{readonly path: string; readonly source: string}>,
+    signal?: AbortSignal,
+  ) => Promise<ReadonlyMap<string, TreeStructuralResult & {readonly python?: PythonSemanticResult}>>;
 };
 
 export type ScanRepositoryResult = {
@@ -183,6 +189,19 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
   };
   const typeScriptSemanticSkipped: string[] = [];
   const pythonSemanticSkipped: string[] = [];
+  const batchFiles = runStructural
+    ? sourceSnapshot.capturedFiles
+    : runPython && options.structuralBatch
+      ? sourceSnapshot.capturedFiles.filter((f) => extensionOf(f.path).toLowerCase() === ".py")
+      : [];
+  const batch =
+    (runStructural || runPython) && options.structuralBatch
+      ? await options.structuralBatch(
+          batchFiles.map(({path, text}) => ({path, source: text})),
+          options.signal,
+        )
+      : undefined;
+  if (batch && batch.size !== batchFiles.length) throw new Error("Structural batch size mismatch.");
   for (const file of files) {
     options.signal?.throwIfAborted();
     const reportPath = portablePath(relative(pathRoot, file));
@@ -206,7 +225,13 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
     const source = captured.text;
     analyzed += 1;
     analyzedFiles.push(file);
-    const treeStructural = runStructural ? await scanWithTreeSitter(reportPath, source, options.signal) : undefined;
+    const treeStructural =
+      runStructural && batch
+        ? batch.get(reportPath)
+        : runStructural
+          ? await scanWithTreeSitter(reportPath, source, options.signal)
+          : undefined;
+    if (runStructural && batch && !treeStructural) throw new Error("Missing structural result for " + reportPath);
     findings.push(...(treeStructural?.findings ?? []));
     if (runStructural) {
       const parserResult = treeStructural?.coverage ?? (await parseWithTreeSitter(reportPath, source, options.signal));
@@ -252,7 +277,7 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
       const path = portablePath(relative(pathRoot, file));
       const captured = capturedSources.get(path);
       if (captured === undefined) continue;
-      const result = await scanPythonSemantic(path, captured.text, options.signal);
+      const result = batch?.get(path)?.python ?? (await scanPythonSemantic(path, captured.text, options.signal));
       pythonResults.push(result);
       findings.push(...result.findings);
       parseDiagnostics.push(...result.diagnostics);

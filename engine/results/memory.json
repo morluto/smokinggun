@@ -1,0 +1,26 @@
+{
+  "eslint": {
+    "oracle": {
+      "files": 1490,
+      "findings": 362,
+      "peakCombinedKiB": 282900
+    },
+    "four": {
+      "files": 1490,
+      "findings": 362,
+      "peakCombinedKiB": 179084
+    }
+  },
+  "django": {
+    "oracle": {
+      "files": 3054,
+      "findings": 1360,
+      "peakCombinedKiB": 256992
+    },
+    "four": {
+      "files": 3054,
+      "findings": 1360,
+      "peakCombinedKiB": 191808
+    }
+  }
+}

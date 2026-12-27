@@ -1,0 +1,98 @@
+{
+  "node": "v24.24.0",
+  "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+  "snapshot": "a4b11f4a43a54026513bd646d8dc8d5c7d68f1bbdb58766f7fb2b5bea2f56ead",
+  "files": 3054,
+  "path": "django/apps/config.py",
+  "pythonFiles": 2943,
+  "pythonFindings": 423,
+  "baseline": [
+    {
+      "ms": 2002.17,
+      "files": 3054,
+      "payloadBytes": 21069258,
+      "incremental": 0
+    },
+    {
+      "ms": 87.99,
+      "files": 0,
+      "payloadBytes": 0,
+      "incremental": 0
+    },
+    {
+      "ms": 1550.83,
+      "files": 2097,
+      "payloadBytes": 19150159,
+      "incremental": 0
+    },
+    {
+      "ms": 1602.43,
+      "files": 2097,
+      "payloadBytes": 19150159,
+      "incremental": 0
+    },
+    {
+      "ms": 1710.49,
+      "files": 2097,
+      "payloadBytes": 19150159,
+      "incremental": 0
+    },
+    {
+      "ms": 1686.28,
+      "files": 2097,
+      "payloadBytes": 19150159,
+      "incremental": 0
+    },
+    {
+      "ms": 1492.34,
+      "files": 2097,
+      "payloadBytes": 19150159,
+      "incremental": 0
+    }
+  ],
+  "native": [
+    {
+      "ms": 1705.88,
+      "files": 3054,
+      "payloadBytes": 21069258,
+      "incremental": 0
+    },
+    {
+      "ms": 68.24,
+      "files": 0,
+      "payloadBytes": 0,
+      "incremental": 0
+    },
+    {
+      "ms": 68.32,
+      "files": 1,
+      "payloadBytes": 11506,
+      "incremental": 0
+    },
+    {
+      "ms": 62.44,
+      "files": 1,
+      "payloadBytes": 1,
+      "incremental": 1
+    },
+    {
+      "ms": 67.61,
+      "files": 1,
+      "payloadBytes": 1,
+      "incremental": 1
+    },
+    {
+      "ms": 61.07,
+      "files": 1,
+      "payloadBytes": 1,
+      "incremental": 1
+    },
+    {
+      "ms": 59.66,
+      "files": 1,
+      "payloadBytes": 1,
+      "incremental": 1
+    }
+  ],
+  "mismatches": 0
+}

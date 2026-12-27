@@ -78,3 +78,53 @@ function extensionOf(path: string): string {
   const index = path.lastIndexOf(".");
   return index < 0 ? "" : path.slice(index).toLowerCase();
 }
+
+/** Both structural engines share the wire representation and stable IDs. */
+export function structuralFinding(
+  path: string,
+  line: number,
+  rule: "nested-or-callback-loop" | "sort-in-loop" | "repeated-scan" | "membership-in-loop",
+): FindingV2 {
+  switch (rule) {
+    case "nested-or-callback-loop":
+      return makeFinding(
+        path,
+        line,
+        "nested-or-callback-loop",
+        "medium",
+        "Tree-sitter found an iterative region inside another iterative region.",
+        "Check whether indexing, grouping, batching, or a single-pass algorithm can remove repeated scans.",
+        ["input bounds, runtime frequency, and dependency between the iterations are unknown"],
+      );
+    case "sort-in-loop":
+      return makeFinding(
+        path,
+        line,
+        "sort-in-loop",
+        "high",
+        "Tree-sitter found sorting inside iterative code.",
+        "Move sorting out of the loop or use a heap/binary-search strategy if intermediate order is needed.",
+        ["sort cost depends on collection size"],
+      );
+    case "repeated-scan":
+      return makeFinding(
+        path,
+        line,
+        "repeated-scan",
+        "medium",
+        "Tree-sitter found a collection transform inside iterative code.",
+        "Consider precomputing an index/grouping or combining passes.",
+        ["the transform may traverse a collection once per enclosing iteration"],
+      );
+    case "membership-in-loop":
+      return makeFinding(
+        path,
+        line,
+        "membership-in-loop",
+        "medium",
+        "Tree-sitter found a membership or search operation inside iterative code.",
+        "Consider a Set/Map or precomputed lookup if equality and ordering semantics allow it.",
+        ["the right-hand collection type and size are unknown"],
+      );
+  }
+}

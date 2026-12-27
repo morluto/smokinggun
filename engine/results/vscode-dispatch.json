@@ -1,0 +1,79 @@
+{
+  "repo": "vscode",
+  "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
+  "baselineMs": 15019,
+  "callsMs": 82980,
+  "exitCodes": [3, 3],
+  "equalExcludingTimings": true,
+  "callCoverage": {
+    "status": "partial",
+    "files": 10221,
+    "skippedSyntax": [],
+    "skippedOversize": [],
+    "jsPartitions": 17,
+    "resolved": 100025,
+    "unresolved": 663207,
+    "polymorphic": 572,
+    "methodSites": 31585,
+    "scope": "Snapshot candidates only. JS/TS calls crossing partitions, unknown runtime dispatch and unsupported Python bindings may be missing."
+  },
+  "candidates": 5186,
+  "distinctSites": 5155,
+  "methodChains": 1033,
+  "polymorphicChains": 63,
+  "example": {
+    "call": {
+      "path": "extensions/copilot/src/platform/workspaceChunkSearch/node/codeSearch/externalIngestIndex.ts",
+      "line": 968,
+      "column": 44
+    },
+    "chain": [
+      {
+        "name": "addWatchersFolder",
+        "path": "extensions/copilot/src/platform/workspaceChunkSearch/node/codeSearch/externalIngestIndex.ts",
+        "line": 946,
+        "column": 29,
+        "callsAt": {
+          "path": "extensions/copilot/src/platform/workspaceChunkSearch/node/codeSearch/externalIngestIndex.ts",
+          "line": 961,
+          "column": 98
+        }
+      },
+      {
+        "name": "toString",
+        "dispatch": {
+          "kind": "receiver-type",
+          "candidates": 2
+        },
+        "path": "extensions/copilot/src/util/vs/base/common/uri.ts",
+        "line": 388,
+        "column": 2,
+        "callsAt": {
+          "path": "extensions/copilot/src/util/vs/base/common/uri.ts",
+          "line": 389,
+          "column": 10
+        }
+      },
+      {
+        "name": "_asFormatted",
+        "path": "extensions/copilot/src/util/vs/base/common/uri.ts",
+        "line": 668,
+        "column": 1
+      }
+    ],
+    "operation": "indexOf",
+    "sink": {
+      "path": "extensions/copilot/src/util/vs/base/common/uri.ts",
+      "line": 685,
+      "column": 13
+    },
+    "confidence": "candidate",
+    "cost": "O(m n) if each traversal costs O(n)",
+    "assumptions": [
+      "m executions of the indicated operation through this call site",
+      "n bounds the elements visited or sorted per execution",
+      "The indicated implementation executes and the operation has the assumed cost",
+      "Other work and recursive multiplicity are not bounded here"
+    ]
+  }
+}

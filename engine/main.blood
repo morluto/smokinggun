@@ -1,0 +1,118 @@
+namespace hotspots
+
+extern service Tree {
+    fn fact() = "sg_fact"
+    fn python() -> bool = "sg_python"
+    fn name() -> std.ffi.CStr = "sg_name"
+    fn rhs() -> std.ffi.CStr = "sg_rhs"
+    fn arity() -> u32 = "sg_arity"
+    fn operand(i: u32) -> std.ffi.CStr = "sg_operand"
+    fn read() -> i32 = "sg_read"
+    fn finish(status: i32) = "sg_finish"
+    fn close() = "sg_close"
+    fn next() -> u32 = "sg_next"
+    fn kind() -> std.ffi.CStr = "sg_kind"
+    fn field() -> std.ffi.CStr = "sg_field"
+    fn js() -> bool = "sg_js"
+    fn emit(rule: u32) = "sg_emit"
+    fn membership() -> bool = "sg_membership"
+    fn callee() -> std.ffi.CStr = "sg_callee"
+    fn callback() -> std.ffi.CStr = "sg_callback"
+}
+
+fn is_loop(k: str) -> bool {
+    k == "for_statement" || k == "for_in_statement" || k == "for_of_statement" ||
+    k == "enhanced_for_statement" || k == "foreach_statement" || k == "for_range_loop" ||
+    k == "while_statement" || k == "do_statement" || k == "for_expression" ||
+    k == "for_in_expression" || k == "do_block"
+}
+
+fn setup(k: str, field: str) -> bool {
+    field == "initializer" || field == "init" || field == "right" ||
+    field == "value" || field == "alternative" || k == "range_clause"
+}
+
+fn is_function(k: str) -> bool {
+    k == "function_declaration" || k == "function_expression" || k == "arrow_function" ||
+    k == "method_definition" || k == "generator_function" || k == "generator_function_declaration"
+}
+
+fn iterates(s: str) -> bool {
+    s == "every" || s == "filter" || s == "find" || s == "findIndex" || s == "findLast" ||
+    s == "findLastIndex" || s == "flatMap" || s == "forEach" || s == "map" || s == "reduce" ||
+    s == "reduceRight" || s == "some" || s == "sort" || s == "toSorted"
+}
+
+fn call_rule(s: str) -> u32 {
+    if s == "sort" || s == "sorted" || s == "tosorted" { return 2 }
+    if s == "filter" || s == "map" || s == "reduce" || s == "some" || s == "every" ||
+        s == "foreach" || s == "flatmap" || s == "reduceright" { return 3 }
+    if s == "includes" || s == "indexof" || s == "find" || s == "findindex" ||
+        s == "findlast" || s == "findlastindex" || s == "contains" || s == "in_array" { return 4 }
+    0
+}
+
+fn classify(k: str) -> u32 needs { Tree } fails { std.Malformed } {
+    if k == "call" || k == "call_expression" || k == "method_invocation" ||
+        k == "call_expression_statement" || k == "invocation_expression" || k == "function_call_expression" {
+        return call_rule(Tree.callee().to_str()?)
+    }
+    if k == "comparison_operator" || k == "binary_expression" || k == "binary_expression_inner" {
+        if Tree.membership() { return 4 }
+    }
+    0
+}
+
+// A node only needs to know whether it repeats, not how many loops enclose it.
+@derive(Copy)
+struct Frame { repeated: bool, iterative: bool, outer: bool, decorator: bool, parameters: bool, generator: bool }
+
+fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
+    let js = Tree.js()
+    let python = Tree.python()
+    let flow = Flow {scopes: [Map.new()],scope_depths:[],pending:[]}
+    let states: Vec<PythonFrame> = [PythonFrame {}]
+    let stack: Vec<Frame> = [Frame { repeated: false, iterative: false, outer: false, decorator: false, parameters: false, generator: false }]
+    loop {
+        let depth = Tree.next().to_u64()
+        if depth == 0 { break }
+        let parent = stack[depth - 1]
+        let k = Tree.kind().to_str()?
+        let repeated = parent.repeated || (parent.iterative && !setup(k, Tree.field().to_str()?))
+        if k == "decorator" { repeated = parent.decorator }
+        else if k == "computed_property_name" { repeated = parent.outer }
+        else if parent.generator && k == "statement_block" { repeated = false }
+        let outer = repeated
+        if js && is_function(k) {
+            let owner = Tree.callback().to_str()?
+            if owner != "()" { repeated = iterates(owner) }
+        }
+        if python {
+            Tree.fact()
+            let state = python_step(mut flow, states[depth-1], depth, k, repeated)?
+            if depth == states.len() { states.push(state) } else { states[depth] = state }
+        }
+        let iterative = is_loop(k)
+        if repeated {
+            let rule: u32 = if iterative { 1 } else { classify(k)? }
+            if rule != 0 { Tree.emit(rule) }
+        }
+        let parameters = k == "formal_parameters"
+        let decorator = if parameters { parent.outer } else if parent.parameters { parent.decorator } else { outer }
+        let frame = Frame { repeated, iterative, outer, decorator, parameters, generator: k == "generator_function" }
+        if depth == stack.len() { stack.push(frame) } else { stack[depth] = frame }
+    }
+}
+
+pub fn main() -> u8 fails { std.Malformed, std.NotFound } {
+    provide { Tree } {
+        defer Tree.close()
+        loop {
+            let status = Tree.read()
+            if status == 0 { return 0 }
+            if status < 0 { return 1 }
+            if status == 1 { scan()? }
+            Tree.finish(status)
+        }
+    }
+}

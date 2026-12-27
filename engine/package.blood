@@ -1,0 +1,13 @@
+Package {
+    name: "hotspots"
+    entry: "hotspots.main"
+    ffi: Ffi {
+        symbols: ["sg_*"]
+        common: Link {
+            c_sources: ["tree.c"]
+            include_dirs: ["build/tree-sitter/lib/include"]
+            lib_dirs: ["build"]
+            libs: ["parsers"]
+        }
+    }
+}

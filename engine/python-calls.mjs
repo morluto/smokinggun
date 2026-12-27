@@ -1,0 +1,212 @@
+import {posix} from "node:path";
+
+// A binding is usable only if the whole scope contains one supported definition.
+// Inspect all bindings before following calls, including later assignments.
+function bind(scope, name, value) {
+  scope.names.set(name, scope.names.has(name) ? undefined : value);
+}
+function block(scope, text) {
+  for (const name of text.match(/[\p{ID_Start}_][\p{ID_Continue}]*/gu) ?? []) bind(scope, name);
+}
+
+function collect(path, source, facts, witness) {
+  const bytes = Buffer.from(source);
+  // Coordinates from the cursor are byte columns. Advance monotonically and
+  // expose the same UTF-16 columns as the TypeScript side of the graph.
+  let line = 1,
+    lineStart = 0,
+    offset = 0,
+    column = 1;
+  function point(row, col) {
+    while (line < row) {
+      lineStart = bytes.indexOf(10, lineStart) + 1;
+      offset = lineStart;
+      column = 1;
+      line++;
+    }
+    column += bytes.toString("utf8", offset, lineStart + col).length;
+    offset = lineStart + col;
+    return {path, line, column};
+  }
+  const lookups = [];
+  const module = {names: new Map(), calls: []};
+  const stack = [{depth: 0, scope: module}];
+  for (const fact of facts) {
+    const [level, row, col, kind, role, start, end] = fact.split(" ");
+    const depth = Number(level);
+    while (stack.at(-1).depth >= depth) stack.pop();
+    const parent = stack.at(-1);
+    if (parent.skip) continue;
+    const {scope} = parent;
+    const text = () => bytes.toString("utf8", Number(start), Number(end));
+    const location = () => point(Number(row), Number(col));
+    if (kind === "parameter") {
+      const name = text();
+      if (scope.cls && role === "first") scope.receiver = name === "self";
+      bind(scope, name);
+      continue;
+    }
+    if (kind === "write") {
+      const member = /^self\s*\.\s*(\w+)$/.exec(text());
+      if (scope.cls && member) {
+        const writes = scope.cls.writes;
+        writes.set(member[1], role === "indexed" && scope.name === "__init__" && !writes.has(member[1]));
+      }
+      continue;
+    }
+    if (kind === "target") {
+      if (/\bself\b/.test(text())) scope.rebound = true;
+      if (role === "indexed" && /^\w+$/.test(text())) bind(scope, text(), {indexed: true});
+      else block(scope, text());
+      continue;
+    }
+    const repeated =
+      parent.repeated || (parent.loop && depth === parent.depth + 1 && (role === "body" || role === "condition"));
+    const frame = {depth, scope, repeated};
+    stack.push(frame);
+    if (kind === "omit") frame.skip = true;
+    else if (kind === "await") frame.awaiting = true;
+    else if (kind === "class") {
+      const header = /^class\s+(\w+)\s*(?:\(\s*(\w*)\s*\))?\s*:\s*$/.exec(text());
+      if (!header || depth !== 1) {
+        block(scope, text());
+        frame.skip = true;
+        continue;
+      }
+      const cls = {className: header[1], baseName: header[2], names: new Map(), writes: new Map(), children: []};
+      bind(module, header[1], cls);
+      frame.scope = cls;
+    } else if (kind === "function_definition" || kind === "coroutine") {
+      const name = text();
+      const fn = {name, path, coroutine: kind === "coroutine", location: location(), names: new Map()};
+      if (scope.className && depth === 3) fn.cls = scope;
+      const supported = fn.cls || (scope === module && depth === 1);
+      bind(scope, name, supported ? fn : undefined);
+      if (!supported) frame.skip = true;
+      frame.scope = fn;
+      frame.repeated = false;
+    } else if (kind === "bind") {
+      if (scope.cls && /\bself\b/.test(text())) scope.rebound = true;
+      block(scope, text());
+      frame.skip = true;
+    } else if (kind === "import_from_statement" || kind === "import_statement") {
+      const match = /^from\s+([\w.]+)\s+import\s+(\w+)(?:\s+as\s+(\w+))?$/.exec(text());
+      if (match && depth === 1) {
+        const [, spec, name, alias] = match;
+        const dots = spec.match(/^\.*/)[0].length;
+        // Resolve parent packages without retaining a trailing slash on bare imports.
+        const base = dots ? posix.dirname(path) : "";
+        const target = posix.join(
+          base,
+          "../".repeat(Math.max(0, dots - 1)),
+          spec.slice(dots).replaceAll(".", "/") || ".",
+        );
+        bind(scope, alias ?? name, {target, name});
+      } else if (text().includes("*")) scope.opaque = true;
+      else block(scope, text());
+      frame.skip = true;
+    } else if (kind === "skip") {
+      const match = /(?:class|def)\s+([\p{ID_Continue}]+)/u.exec(text());
+      if (match) bind(scope, match[1]);
+      frame.skip = true;
+    } else if (kind === "opaque" || kind === "yield") scope.opaque = true;
+    else if (kind === "call" || kind === "dynamic") {
+      module.calls.push({
+        scope,
+        awaited: parent.awaiting && depth === parent.depth + 1,
+        name: kind === "call" ? text() : undefined,
+        method: kind === "dynamic" ? /^self\.(\w+)$/.exec(text())?.[1] : undefined,
+        call: location(),
+        repeated,
+      });
+    } else if (kind === "loop" || kind === "membership") {
+      frame.loop = kind === "loop";
+      if (scope !== module && !witness.has(scope)) {
+        if (kind === "membership") lookups.push({scope, operand: text(), sink: location()});
+        else witness.set(scope, {operation: kind, sink: location()});
+      }
+    }
+  }
+  // A later competing binding cancels the literal evidence. Prefer an
+  // explicit loop witness over a lookup whose cost is unknown.
+  for (const {scope, operand, sink} of lookups) {
+    const member = /^self\.(\w+)$/.exec(operand);
+    if (
+      witness.has(scope) ||
+      scope.names.get(operand)?.indexed ||
+      (scope.receiver && member && scope.cls.writes.get(member[1]))
+    )
+      continue;
+    witness.set(scope, {operation: "membership", sink});
+  }
+  for (const cls of module.names.values()) {
+    if (!cls?.className || !cls.baseName) continue;
+    const base = module.names.get(cls.baseName);
+    if (base?.className) {
+      cls.base = base;
+      base.children.push(cls);
+    } else if (cls.baseName !== "object") cls.opaque = true;
+  }
+  return module;
+}
+
+// Only plain local single inheritance. Refuse ambiguous or incomplete
+// hierarchies instead of guessing from all methods with the same name.
+function implementations(scope, method, awaited) {
+  if (!scope.receiver || scope.rebound || scope.opaque) return;
+  const queue = [scope.cls],
+    targets = new Set();
+  for (const cls of queue) {
+    if (queue.length > 16) return;
+    let current = cls,
+      body;
+    for (let n = 0; current; current = current.base) {
+      if (++n > 16 || current.opaque || current.writes.has(method) || current.names.has("__getattribute__")) return;
+      if (current.names.has(method)) {
+        body = current.names.get(method);
+        if (!body?.receiver || body.opaque || (body.coroutine && !awaited)) return;
+        break;
+      }
+    }
+    if (!body) return;
+    targets.add(body);
+    if (queue.length + cls.children.length > 16) return;
+    queue.push(...cls.children);
+  }
+  return [...targets];
+}
+
+export function pythonCalls(files, {record, witness, callCoverage}) {
+  const modules = new Map();
+  for (const {path, source, facts, complete} of files) {
+    if (!complete) {
+      callCoverage.skippedSyntax.push(path);
+      continue;
+    }
+    callCoverage.files++;
+    modules.set(path, collect(path, source, facts, witness));
+  }
+  for (const module of modules.values()) {
+    for (const {scope, name, method, call, repeated, awaited} of module.calls) {
+      if (method) {
+        record(call, scope, repeated, module.opaque ? undefined : implementations(scope, method, awaited), "self");
+        continue;
+      }
+      let target = module.names.get(name);
+      if (target?.target) {
+        const file = modules.get(target.target + ".py"),
+          pkg = modules.get(posix.join(target.target, "__init__.py"));
+        const imported = file && pkg ? undefined : (file ?? pkg);
+        target = imported && !imported.opaque ? imported.names.get(target.name) : undefined;
+      }
+      const shadowed = scope.opaque || module.opaque || (scope !== module && scope.names.has(name));
+      if (shadowed || !target?.location || target.opaque || (target.coroutine && !awaited)) {
+        callCoverage.unresolved++;
+        if (!shadowed && name === "sorted" && !module.names.has(name) && scope !== module && !witness.has(scope))
+          witness.set(scope, {operation: "sorted", sink: call});
+        continue;
+      }
+      record(call, scope === module ? undefined : scope, repeated, [target]);
+    }
+  }
+}

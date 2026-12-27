@@ -1,0 +1,127 @@
+[
+  {
+    "repo": "eslint",
+    "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+    "baselineMs": [1460, 979, 1084],
+    "callsMs": [3840, 3099, 2949],
+    "callCoverage": {
+      "status": "partial",
+      "files": 444,
+      "skippedSyntax": [],
+      "skippedOversize": [],
+      "jsPartitions": 1,
+      "resolved": 3707,
+      "unresolved": 8196,
+      "polymorphic": 0,
+      "methodSites": 744,
+      "scope": "Snapshot candidates only. JS/TS calls crossing partitions, unknown runtime dispatch and unsupported Python bindings may be missing."
+    },
+    "candidates": 258,
+    "methodChains": 23,
+    "polymorphicChains": 0,
+    "pythonCandidates": 0,
+    "example": {
+      "call": {
+        "path": "lib/rules/indent.js",
+        "line": 971,
+        "column": 7
+      },
+      "chain": [
+        {
+          "name": "setDesiredOffsets",
+          "dispatch": {
+            "kind": "receiver-type",
+            "candidates": 1
+          },
+          "path": "lib/rules/indent.js",
+          "line": 373,
+          "column": 2,
+          "callsAt": {
+            "path": "lib/rules/indent.js",
+            "line": 390,
+            "column": 32
+          }
+        },
+        {
+          "name": "findLastNotAfter",
+          "dispatch": {
+            "kind": "receiver-type",
+            "candidates": 1
+          },
+          "path": "lib/rules/indent.js",
+          "line": 155,
+          "column": 2
+        }
+      ],
+      "operation": "loop",
+      "sink": {
+        "path": "lib/rules/indent.js",
+        "line": 158,
+        "column": 3
+      },
+      "confidence": "candidate",
+      "cost": "O(m n) if each traversal costs O(n)",
+      "assumptions": [
+        "m executions of the indicated operation through this call site",
+        "n bounds the elements visited or sorted per execution",
+        "The indicated implementation executes and the operation has the assumed cost",
+        "Other work and recursive multiplicity are not bounded here"
+      ]
+    }
+  },
+  {
+    "repo": "django",
+    "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
+    "baselineMs": [2316, 1723, 1654],
+    "callsMs": [2423, 2542, 2661],
+    "callCoverage": {
+      "status": "partial",
+      "files": 932,
+      "skippedSyntax": ["django/views/templates/i18n_catalog.js"],
+      "skippedOversize": [],
+      "jsPartitions": 1,
+      "resolved": 2385,
+      "unresolved": 21619,
+      "polymorphic": 27,
+      "methodSites": 1275,
+      "scope": "Snapshot candidates only. JS/TS calls crossing partitions, unknown runtime dispatch and unsupported Python bindings may be missing."
+    },
+    "candidates": 113,
+    "methodChains": 73,
+    "polymorphicChains": 0,
+    "pythonCandidates": 106,
+    "example": {
+      "call": {
+        "path": "django/contrib/admin/views/main.py",
+        "line": 396,
+        "column": 35
+      },
+      "chain": [
+        {
+          "name": "get_ordering_field",
+          "dispatch": {
+            "kind": "self",
+            "candidates": 1
+          },
+          "path": "django/contrib/admin/views/main.py",
+          "line": 346,
+          "column": 5
+        }
+      ],
+      "operation": "membership",
+      "sink": {
+        "path": "django/contrib/admin/views/main.py",
+        "line": 368,
+        "column": 24
+      },
+      "confidence": "candidate",
+      "cost": "O(m × lookup cost), container and hashing costs unknown",
+      "assumptions": [
+        "m executions of the indicated operation through this call site",
+        "n bounds the elements visited or sorted per execution",
+        "The indicated implementation executes and the operation has the assumed cost",
+        "Other work and recursive multiplicity are not bounded here"
+      ]
+    }
+  }
+]
