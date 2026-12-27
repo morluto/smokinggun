@@ -101,11 +101,10 @@ function runTypeScriptWorker(
 ): Promise<TypeScriptSemanticResult> {
   return new Promise((resolveResult, rejectResult) => {
     // Let Node inherit worker-compatible options, including permission flags.
-    // Under --input-type Node rejects a file entry. Only the package's fixed
-    // worker URL participates in this import, never a scanned file name.
-    const entry = process.execArgv.some((arg) => /^--input[-_]type(?:=|$)/.test(arg))
-      ? new URL(`data:text/javascript,${encodeURIComponent(`import ${JSON.stringify(workerUrl.href)}`)}`)
-      : workerUrl;
+    // A module entry also works under --input-type from argv or NODE_OPTIONS.
+    // Only the package's fixed URL enters the import, never a scanned path.
+    const bootstrap = `import ${JSON.stringify(workerUrl.href)}`;
+    const entry = new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`);
     const worker = new Worker(entry, {
       workerData: {root, files, ...(sources === undefined ? {} : {sources})},
       resourceLimits: {maxOldGenerationSizeMb: semanticWorkerOldGenerationLimitMb},
