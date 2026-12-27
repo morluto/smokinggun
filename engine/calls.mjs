@@ -150,7 +150,10 @@ export function analyzeCalls(files, signal, cache, limit = 8 * 1024 * 1024) {
     if (/\.(?:[cm]?js|jsx|ts|tsx)$/i.test(file.path)) js.push(file);
     else if (cache.get(file.path).row.facts) python.push(file);
   }
-  js.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  // Stable insertion order also breaks ties between shortest witnesses.
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  js.sort(byPath);
+  python.sort(byPath);
   const hotspots = [];
   const callCoverage = {
     status: "partial",

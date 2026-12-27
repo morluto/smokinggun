@@ -4,17 +4,17 @@
 
 The graph tests exhaust the 64 possible directed graphs on three labeled vertices without self edges, once in Python and once in TypeScript. They independently enumerate simple paths from vertex 0 to the sole operation in vertex 2 and compare reachability and minimum chain length. Separate fixtures cover multiple dispatch targets, cycles, imports, edits, parameter shadowing, deferred bodies, custom lookup, literal dictionary membership and partition cuts. These checks do not establish precision or recall for arbitrary source.
 
-## Cost of optional analysis at [2fb36e8](https://github.com/morluto/smokinggun/commit/2fb36e8c105f43075aad434c78c62539b1f95bb4)
+## Cost of optional analysis at [01dc7c6](https://github.com/morluto/smokinggun/commit/01dc7c65aa5666a838b0cf7375fa260104946439)
 
-These samples precede the follow-up fixes to execution context and coroutine resolution. Candidate counts can change as those rules improve.
+These measurements include the fixes to JS execution context and Python coroutine resolution. The subsequent ordering fix sorts Python files before graph construction to keep equal-length witnesses stable across input permutations.
 
 [ESLint and Django samples](dispatch.json) use three pairs of fresh processes with alternating order. The command is node benchmark-calls.mjs from engine with the two checkout paths. Both modes run the structural and Python scanners with four workers. Wall time includes discovery, startup, IPC and writing JSON. Every report matches across both modes after removing timings. The sidecar also matches across repeats. Source digests identify the runtime profile, which excludes some files from the larger parity set. The benchmark ran in a shared container, so treat small timing differences cautiously.
 
 | Runtime profile     | Without calls | With calls | Candidate chains | With method edges | Unresolved sites |
 | ------------------- | ------------: | ---------: | ---------------: | ----------------: | ---------------: |
-| ESLint median       |       1.281 s |    4.172 s |              258 |                23 |            8,196 |
-| Django median       |       1.643 s |    2.381 s |              113 |                73 |           21,617 |
-| VS Code single pair |      16.658 s |   76.636 s |            5,186 |             1,033 |          663,210 |
+| ESLint median       |       1.084 s |    3.099 s |              258 |                23 |            8,196 |
+| Django median       |       1.723 s |    2.542 s |              113 |                73 |           21,619 |
+| VS Code single pair |      15.019 s |   82.980 s |            5,186 |             1,033 |          663,207 |
 
 Django includes 106 Python chains. One templated JS file failed syntax analysis. The count of unresolved sites describes analyzed regions, excluding skipped scopes. Neither timing measures the cost of executing target code.
 

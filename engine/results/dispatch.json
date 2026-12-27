@@ -2,8 +2,8 @@
   {
     "repo": "eslint",
     "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
-    "baselineMs": [1754, 1117, 1281],
-    "callsMs": [4172, 4245, 3412],
+    "baselineMs": [1460, 979, 1084],
+    "callsMs": [3840, 3099, 2949],
     "callCoverage": {
       "status": "partial",
       "files": 444,
@@ -72,18 +72,18 @@
   {
     "repo": "django",
     "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
-    "baselineMs": [1889, 1624, 1643],
-    "callsMs": [2381, 2153, 2538],
+    "baselineMs": [2316, 1723, 1654],
+    "callsMs": [2423, 2542, 2661],
     "callCoverage": {
       "status": "partial",
       "files": 932,
       "skippedSyntax": ["django/views/templates/i18n_catalog.js"],
       "skippedOversize": [],
       "jsPartitions": 1,
-      "resolved": 2387,
-      "unresolved": 21617,
+      "resolved": 2385,
+      "unresolved": 21619,
       "polymorphic": 27,
-      "methodSites": 1277,
+      "methodSites": 1275,
       "scope": "Snapshot candidates only. JS/TS calls crossing partitions, unknown runtime dispatch and unsupported Python bindings may be missing."
     },
     "candidates": 113,

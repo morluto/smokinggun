@@ -544,3 +544,23 @@ test("class declarations defer instance fields while evaluating static fields an
     [6, 7, 8],
   );
 });
+
+test("Python graph order and equal-length witness selection do not depend on snapshot order", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const files = ["a", "b"].map((name) => ({
+    path: name + ".py",
+    source: "def walk(): return sorted(xs)\nfor x in xs: walk()",
+  }));
+  files.push({
+    path: "main.py",
+    source:
+      "from b import walk as first\nfrom a import walk as second\ndef run(): first(); second()\nfor x in xs: run()",
+  });
+  const read = async () => (await session.update(files, {calls: true})).hotspots;
+  const expected = await read();
+  files.reverse();
+  assert.deepEqual(await read(), expected);
+  session.close();
+  assert.deepEqual(await read(), expected);
+});

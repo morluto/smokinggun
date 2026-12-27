@@ -1,8 +1,8 @@
 {
   "repo": "vscode",
   "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
-  "baselineMs": 16658,
-  "callsMs": 76636,
+  "baselineMs": 15019,
+  "callsMs": 82980,
   "exitCodes": [3, 3],
   "equalExcludingTimings": true,
   "callCoverage": {
@@ -11,10 +11,10 @@
     "skippedSyntax": [],
     "skippedOversize": [],
     "jsPartitions": 17,
-    "resolved": 100022,
-    "unresolved": 663210,
+    "resolved": 100025,
+    "unresolved": 663207,
     "polymorphic": 572,
-    "methodSites": 31582,
+    "methodSites": 31585,
     "scope": "Snapshot candidates only. JS/TS calls crossing partitions, unknown runtime dispatch and unsupported Python bindings may be missing."
   },
   "candidates": 5186,
