@@ -1,3 +1,4 @@
+import {extensionOf, typeScriptExtensions as supportedExtensions} from "../source-languages.js";
 import {createHash} from "node:crypto";
 import {relative, resolve, sep} from "node:path";
 import * as ts from "typescript";
@@ -33,40 +34,54 @@ export type TypeScriptSourceInput = {
   readonly text: string;
 };
 
-const supportedExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
 const maxContextEntriesPerKind = 10_000;
 
 /** Prepare one compiler program and its exact selected source set for TypeScript analysis. */
 export function prepareTypeScriptAnalysis(files: ReadonlyArray<string>): TypeScriptAnalysis {
   const sourcePaths = files.filter((path) => supportedExtensions.has(extensionOf(path))).map((path) => resolve(path));
   if (sourcePaths.length === 0) return {_tag: "NoSupportedTypeScriptSources"};
+  const options: ts.CompilerOptions = {
+    allowJs: true,
+    allowSyntheticDefaultImports: true,
+    checkJs: false,
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    noEmit: true,
+    skipLibCheck: true,
+    target: ts.ScriptTarget.ES2022,
+    allowNonTsExtensions: needsExtensionOverride(sourcePaths),
+  };
+  const host = ts.createCompilerHost(options);
+  if (options.allowNonTsExtensions) {
+    // Keep unsupported triple-slash references out of the compiler host.
+    const read = host.getSourceFile;
+    host.getSourceFile = (...args) => (supportedExtensions.has(extensionOf(args[0])) ? read(...args) : undefined);
+  }
   return {
     _tag: "PreparedTypeScriptAnalysis",
     sourcePaths,
     selectedPaths: new Set(sourcePaths.map(canonicalPath)),
-    program: ts.createProgram(sourcePaths, {
-      allowJs: true,
-      allowSyntheticDefaultImports: true,
-      checkJs: false,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      noEmit: true,
-      skipLibCheck: true,
-      target: ts.ScriptTarget.ES2022,
-    }),
+    program: ts.createProgram(sourcePaths, options, host),
   };
+}
+
+// TypeScript checks root suffixes case-sensitively before choosing a script
+// kind (which does fold case). Both callers already filter supported sources.
+function needsExtensionOverride(paths: readonly string[]): boolean {
+  return paths.some((path) => !path.endsWith(extensionOf(path)));
 }
 
 /** Prepare a compiler program whose host can read only the captured source snapshot. */
 export function prepareSnapshotTypeScriptAnalysis(
   root: string,
   sources: ReadonlyArray<TypeScriptSourceInput>,
+  syntax?: WeakMap<TypeScriptSourceInput, ts.SourceFile>,
 ): TypeScriptAnalysis {
   const absoluteRoot = resolve(root);
   const selectedSources = sources
     .filter((source) => supportedExtensions.has(extensionOf(source.path)))
-    .map((source) => ({path: resolve(absoluteRoot, source.path), text: source.text}));
-  const sourceTexts = new Map(selectedSources.map((source) => [canonicalPath(source.path), source.text] as const));
+    .map((input) => ({path: resolve(absoluteRoot, input.path), text: input.text, input}));
+  const byPath = new Map(selectedSources.map((source) => [canonicalPath(source.path), source] as const));
   const sourcePaths = selectedSources.map((source) => source.path);
   const canonicalSourcePaths = sourcePaths.map(canonicalPath);
   if (sourcePaths.length === 0) return {_tag: "NoSupportedTypeScriptSources"};
@@ -78,6 +93,7 @@ export function prepareSnapshotTypeScriptAnalysis(
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
     noEmit: true,
     noLib: true,
+    allowNonTsExtensions: needsExtensionOverride(sourcePaths),
     skipLibCheck: true,
     target: ts.ScriptTarget.ES2022,
     types: [],
@@ -87,16 +103,24 @@ export function prepareSnapshotTypeScriptAnalysis(
   const host: ts.CompilerHost = {
     ...baseHost,
     directoryExists: (directory) => directories.has(canonicalPath(resolve(directory))),
-    fileExists: (path) => sourceTexts.has(canonicalPath(resolve(path))),
+    fileExists: (path) => byPath.has(canonicalPath(resolve(path))),
     getCurrentDirectory: () => absoluteRoot,
     getDefaultLibFileName: () => resolve(absoluteRoot, ".smokinggun-no-lib.d.ts"),
     getDirectories: (directory) => [...(directories.get(canonicalPath(resolve(directory))) ?? [])],
-    getSourceFile: (path, languageVersion) => {
-      const absolutePath = canonicalPath(resolve(path));
-      const text = sourceTexts.get(absolutePath);
-      return text === undefined ? undefined : ts.createSourceFile(resolve(path), text, languageVersion, true);
+    getSourceFile: (path, languageVersion, _onError, createNew) => {
+      const fileName = resolve(path);
+      const source = byPath.get(canonicalPath(fileName));
+      if (!source) return;
+      // Parsing options are fixed for this host. A new program still resolves
+      // imports and globals against the complete current snapshot.
+      const prior = syntax?.get(source.input);
+      // TypeScript stores forward slashes on Windows, including in fileName.
+      if (!createNew && prior && resolve(prior.fileName) === fileName && prior.text === source.text) return prior;
+      const parsed = ts.createSourceFile(fileName, source.text, languageVersion, true);
+      syntax?.set(source.input, parsed);
+      return parsed;
     },
-    readFile: (path) => sourceTexts.get(canonicalPath(resolve(path))),
+    readFile: (path) => byPath.get(canonicalPath(resolve(path)))?.text,
     realpath: (path) => resolve(path),
     writeFile: () => undefined,
   };
@@ -338,11 +362,6 @@ function diagnosticToProblem(root: string, sourceFile: ts.SourceFile, diagnostic
     ...(location === undefined ? {} : {detail: `line ${location.line + 1}, column ${location.character + 1}`}),
     recovery: "Fix the syntax error or inspect the file manually; semantic coverage is partial.",
   };
-}
-
-function extensionOf(path: string): string {
-  const index = path.lastIndexOf(".");
-  return index < 0 ? "" : path.slice(index).toLowerCase();
 }
 
 function compareDefinitions(left: ContextDefinitionV1, right: ContextDefinitionV1): number {

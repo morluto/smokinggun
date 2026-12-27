@@ -55,7 +55,7 @@ export class CallWorker {
         if (this.#known.get(file.path) === entry) return file.path;
         stats.graphTransfers++;
         stats.graphBytes += entry.bytes;
-        return file;
+        return python ? file : {path: file.path, text: file.source};
       });
       return {python, files: inputs, retain};
     });

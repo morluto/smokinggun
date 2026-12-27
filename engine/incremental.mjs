@@ -1,6 +1,6 @@
 import {CallWorker} from "./call-client.mjs";
 import {createHash} from "node:crypto";
-import {grammarLanguageForPath} from "../dist/parsers/tree-sitter-runtime.js";
+import {grammarLanguageForPath, isTypeScriptPath} from "../dist/source-languages.js";
 import {combineCalls, partitionCalls} from "./call-groups.mjs";
 import {Pool} from "./engine.mjs";
 
@@ -35,14 +35,11 @@ async function updateCalls(snapshot, cache, previous, unchanged, worker, stats, 
   return {groups: next, output: combineCalls(next.values(), skippedOversize)};
 }
 
-function relevant(path) {
-  return /\.(?:[cm]?js|jsx|ts|tsx|py)$/i.test(path);
-}
-
 // A file-local result is independent of what its imports do. The call graph
 // consumes the snapshot separately and never invalidates structural trees.
 export class Session {
   #cache = new Map();
+  #inputs = new WeakMap();
   #pool = new Pool();
   #calls = new CallWorker();
   #active;
@@ -51,6 +48,7 @@ export class Session {
     this.#active?.abort();
     this.#pool.close();
     this.#calls.close();
+    this.#inputs = new WeakMap();
     this.#cache.clear();
     this.#analysis = undefined;
   }
@@ -64,12 +62,21 @@ export class Session {
       const snapshot = calls ? [] : undefined;
       const next = new Map(),
         selected = [];
-      for (const {path, source} of files) {
+      const inputs = new WeakMap();
+      for (const file of files) {
+        const {path, source} = file;
         if (next.has(path)) throw new Error("Duplicate path: " + path);
-        if (snapshot && relevant(path)) snapshot.push({path, source});
-        const digest = createHash("sha256").update(source, "utf16le").digest("hex");
-        const old = this.#cache.get(path);
         const collect = calls && grammarLanguageForPath(path) === "python";
+        if (snapshot && (collect || isTypeScriptPath(path))) snapshot.push({path, source});
+        // The caller may reuse a record and replace its text. Only reuse a
+        // digest for an identical immutable string, never for a mutable buffer.
+        const previous = this.#inputs.get(file);
+        const digest =
+          previous && previous.source === source
+            ? previous.digest
+            : createHash("sha256").update(source, "utf16le").digest("hex");
+        if (typeof source === "string") inputs.set(file, {source, digest});
+        const old = this.#cache.get(path);
         if (old?.digest === digest && (!collect || old.row.facts)) next.set(path, old);
         else {
           next.set(path, {digest});
@@ -97,6 +104,7 @@ export class Session {
         results.push(entry.structural);
         if (entry.python) python.set(path, entry.python);
       }
+      this.#inputs = inputs;
       this.#cache = next;
       this.#analysis = analysis;
       if (!this.#analysis?.groups.size) this.#calls.close();
