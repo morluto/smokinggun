@@ -155,9 +155,8 @@ function scanPreparedTypeScript(
             : undefined;
         const nextDepth = loopDepth + (isLoop(node) ? 1 : 0);
         if (loopDepth > 0 && ts.isCallExpression(node)) {
-          const name = callName(node);
+          const {name, receiver} = collectionCall(node);
           if (name !== undefined && collectionOperationNames.has(name)) {
-            const receiver = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression : undefined;
             const receiverType =
               receiver === undefined ? undefined : checker.typeToString(checker.getTypeAtLocation(receiver));
             const typed = receiverType !== undefined && collectionTypePattern.test(receiverType);
@@ -305,6 +304,7 @@ function functionDepth(node: ts.Node, depth: number): number {
     (member.name.text === "call" || member.name.text === "apply")
   )
     return ts.isCallExpression(member.parent) && member.parent.expression === member ? depth : 0;
+  if (ts.isNewExpression(member) && ts.isFunctionExpression(node) && member.expression === expression) return depth;
   const call = member;
   if (!ts.isCallExpression(call)) return 0;
   if (call.expression === expression) return depth;
@@ -364,10 +364,15 @@ function makeFinding(
   };
 }
 
-function callName(node: ts.CallExpression): string | undefined {
-  if (ts.isPropertyAccessExpression(node.expression)) return node.expression.name.text;
-  if (ts.isIdentifier(node.expression)) return node.expression.text;
-  return undefined;
+function collectionCall(node: ts.CallExpression) {
+  const callee = node.expression;
+  if (ts.isPropertyAccessExpression(callee)) {
+    const name = callee.name.text;
+    if ((name === "call" || name === "apply") && ts.isPropertyAccessExpression(callee.expression))
+      return {name: callee.expression.name.text, receiver: node.arguments[0]};
+    return {name, receiver: callee.expression};
+  }
+  return {name: ts.isIdentifier(callee) ? callee.text : undefined, receiver: undefined};
 }
 
 function isLoop(node: ts.Node): boolean {

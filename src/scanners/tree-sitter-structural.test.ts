@@ -140,3 +140,28 @@ it("evaluates method and parameter decorators when the class is defined", async 
     expect(result.findings.map((f) => f.location.startLine)).toEqual([2, 3]);
   }
 });
+
+it("distinguishes direct constructors and borrowed methods from deferred arguments and receiver names", async () => {
+  const path = "forwarded.ts";
+  const text = [
+    "for (const row of rows) {",
+    "  new (function () { refs.sort(); })();",
+    "  new Task(function () { refs.sort(); });",
+    "  Array.prototype.includes.call(items, row);",
+    "  Array.prototype.sort.apply(items, []);",
+    "  Array.prototype.map.call(items, project);",
+    "  sort.run.call(items);",
+    "  items.filter.bind(items);",
+    "}",
+  ].join("\n");
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  expect(structural.findings.map((f) => [f.location.startLine, f.ruleId])).toEqual([
+    [2, "sort-in-loop"],
+    [4, "membership-in-loop"],
+    [5, "sort-in-loop"],
+    [6, "repeated-scan"],
+  ]);
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  expect(semantic.findings.map((f) => f.location.startLine)).toEqual([2, 4, 5, 6]);
+});
