@@ -181,8 +181,8 @@ function enclosingCallback(fn, checker) {
 // Never keep a program, checker or resolved edge across requests.
 const syntax = new WeakMap();
 
-export function javascriptCalls(files, {root, location, record, recordCallback, witness, callCoverage}) {
-  const input = prepareSnapshotTypeScriptAnalysis(root, files, syntax);
+export function javascriptCalls(files, {cacheSyntax, root, location, record, recordCallback, witness, callCoverage}) {
+  const input = prepareSnapshotTypeScriptAnalysis(root, files, cacheSyntax ? syntax : undefined);
   const checker = input.program?.getTypeChecker();
   const children = new Map(),
     sources = [];

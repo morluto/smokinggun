@@ -82,5 +82,58 @@
         "peakHostKiB": [519736, 553632, 545684]
       }
     }
-  ]
+  ],
+  "multiProgram": {
+    "repo": "TypeScript",
+    "revision": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/compiler/checker.ts",
+    "sourceDigest": "f411dbd160ba229df484be769922fed6849791aa653713ed8efe7f9aafafb571",
+    "files": 837,
+    "node": "v24.24.0",
+    "graphFiles": 836,
+    "digest": "841a5cc1fa07f5079c8fe87fdf0538dc99f6c2986cf293c6b9123e6468e2cc2b",
+    "rounds": 0,
+    "refreshes": 1,
+    "heap1536": {
+      "baseline": [
+        {
+          "graphMs": 15421,
+          "peakHostKiB": 850392
+        },
+        null
+      ],
+      "unrestricted": [
+        {
+          "graphMs": 15547,
+          "peakHostKiB": 1204024
+        },
+        {
+          "graphMs": 14792,
+          "peakHostKiB": 1044268
+        }
+      ],
+      "revised": [
+        {
+          "graphMs": 15155,
+          "peakHostKiB": 1008532
+        },
+        {
+          "graphMs": 16279,
+          "peakHostKiB": 1022560
+        }
+      ]
+    },
+    "heap512semiSpace4": {
+      "baseline": {
+        "graphMs": 15737,
+        "peakHostKiB": 604548
+      },
+      "unrestricted": null,
+      "revised": {
+        "graphMs": 17170,
+        "peakHostKiB": 601072
+      }
+    },
+    "missing": "A null result means the process was killed."
+  }
 }
