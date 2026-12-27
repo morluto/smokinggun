@@ -40,21 +40,35 @@ const maxContextEntriesPerKind = 10_000;
 export function prepareTypeScriptAnalysis(files: ReadonlyArray<string>): TypeScriptAnalysis {
   const sourcePaths = files.filter((path) => supportedExtensions.has(extensionOf(path))).map((path) => resolve(path));
   if (sourcePaths.length === 0) return {_tag: "NoSupportedTypeScriptSources"};
+  const options: ts.CompilerOptions = {
+    allowJs: true,
+    allowSyntheticDefaultImports: true,
+    checkJs: false,
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    noEmit: true,
+    skipLibCheck: true,
+    target: ts.ScriptTarget.ES2022,
+    allowNonTsExtensions: needsExtensionOverride(sourcePaths),
+  };
+  const host = ts.createCompilerHost(options);
+  if (options.allowNonTsExtensions) {
+    // Keep unsupported triple-slash references out of the compiler host.
+    const read = host.getSourceFile;
+    host.getSourceFile = (...args) => (supportedExtensions.has(extensionOf(args[0])) ? read(...args) : undefined);
+  }
   return {
     _tag: "PreparedTypeScriptAnalysis",
     sourcePaths,
     selectedPaths: new Set(sourcePaths.map(canonicalPath)),
-    program: ts.createProgram(sourcePaths, {
-      allowJs: true,
-      allowSyntheticDefaultImports: true,
-      checkJs: false,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      noEmit: true,
-      skipLibCheck: true,
-      target: ts.ScriptTarget.ES2022,
-    }),
+    program: ts.createProgram(sourcePaths, options, host),
   };
+}
+
+// TypeScript checks root suffixes case-sensitively before choosing a script
+// kind (which does fold case). Both callers already filter supported sources.
+function needsExtensionOverride(paths: readonly string[]): boolean {
+  return paths.some((path) => !path.endsWith(extensionOf(path)));
 }
 
 /** Prepare a compiler program whose host can read only the captured source snapshot. */
@@ -78,6 +92,7 @@ export function prepareSnapshotTypeScriptAnalysis(
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
     noEmit: true,
     noLib: true,
+    allowNonTsExtensions: needsExtensionOverride(sourcePaths),
     skipLibCheck: true,
     target: ts.ScriptTarget.ES2022,
     types: [],
