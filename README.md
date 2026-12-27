@@ -41,6 +41,8 @@ smokinggun scan . --source-profile all
 
 Reports include the hotspot, supporting evidence, coverage, assumptions, and the validation needed next.
 
+The CLI and repository API run structural checks and Python membership analysis in a bundled [Blood](https://github.com/anomalyco/blood) worker compiled to WebAssembly. Both checks share one Tree-sitter parse per Python file. No compiler or Python installation is needed. TypeScript semantic checks still use the TypeScript compiler. Run `smokinggun doctor` to check the packaged worker and its 14 grammars. See the [engine guide](https://github.com/morluto/smokinggun/blob/main/engine/README.md) for the native incremental API and optional call-chain analysis.
+
 The default `runtime` profile suppresses findings from tests, documentation, examples, and fixtures while retaining
 those files in repository inventory. Use `--source-profile all` to scan every supported source file, or `--only <path>` to
 focus explicitly on an auxiliary area.

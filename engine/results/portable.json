@@ -1,0 +1,320 @@
+{
+  "reports": [
+    {
+      "repo": "TypeScript",
+      "revision": "c63de15a992d37f0d6cec03ac7631872838602cb",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "before": {
+        "ms": 16047,
+        "peakKiB": 992600,
+        "sourceDigest": "f411dbd160ba229df484be769922fed6849791aa653713ed8efe7f9aafafb571",
+        "files": 837,
+        "findings": 1382,
+        "digest": "6c58e4d44d25bcd4253ee624089f1d1033b506d8aa25a8123a3c5f00f2fb16db"
+      },
+      "blood": {
+        "ms": 8035,
+        "peakKiB": 827152,
+        "sourceDigest": "f411dbd160ba229df484be769922fed6849791aa653713ed8efe7f9aafafb571",
+        "files": 837,
+        "findings": 1382,
+        "digest": "6c58e4d44d25bcd4253ee624089f1d1033b506d8aa25a8123a3c5f00f2fb16db"
+      },
+      "flags": [
+        "--max-old-space-size=1024"
+      ]
+    },
+    {
+      "repo": "vite",
+      "revision": "744c1c3c6a98234674b51a081467c4c17e16337f",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "before": {
+        "ms": 2303,
+        "peakKiB": 204788,
+        "sourceDigest": "9f7edb671684f9eb78f4e0687f12e55d98b4c2ffcfd70d27edd6402fdcdaf549",
+        "files": 1255,
+        "findings": 272,
+        "digest": "cfc5c67da253eb338f03c4846acbd4e6efb3bcee76c5c0ed0eed9c1a08ea8487"
+      },
+      "blood": {
+        "ms": 1718,
+        "peakKiB": 355312,
+        "sourceDigest": "9f7edb671684f9eb78f4e0687f12e55d98b4c2ffcfd70d27edd6402fdcdaf549",
+        "files": 1255,
+        "findings": 272,
+        "digest": "cfc5c67da253eb338f03c4846acbd4e6efb3bcee76c5c0ed0eed9c1a08ea8487"
+      },
+      "flags": [
+        "--max-old-space-size=1024"
+      ]
+    },
+    {
+      "repo": "pandas",
+      "revision": "f6b3856d5baf960c829c804278301d07d730e34d",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "before": {
+        "ms": 7341,
+        "peakKiB": 467724,
+        "sourceDigest": "984ae5d8e856357c30db6193e8c2260525a999c8defab7adfffa2ce66238073b",
+        "files": 422,
+        "findings": 742,
+        "digest": "010f747113c8f16587955fd719ef652560e78de57e757dc7095f37b8c34f0ff9"
+      },
+      "blood": {
+        "ms": 2095,
+        "peakKiB": 611720,
+        "sourceDigest": "984ae5d8e856357c30db6193e8c2260525a999c8defab7adfffa2ce66238073b",
+        "files": 422,
+        "findings": 742,
+        "digest": "010f747113c8f16587955fd719ef652560e78de57e757dc7095f37b8c34f0ff9"
+      },
+      "flags": [
+        "--max-old-space-size=1024"
+      ]
+    },
+    {
+      "repo": "eslint",
+      "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "before": {
+        "ms": 1874,
+        "peakKiB": 172612,
+        "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+        "files": 454,
+        "findings": 212,
+        "digest": "07da3d50852c0c098a04fb718870009ea9160d45bf236c97ac3506299b91ab03"
+      },
+      "blood": {
+        "ms": 1187,
+        "peakKiB": 304904,
+        "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+        "files": 454,
+        "findings": 212,
+        "digest": "07da3d50852c0c098a04fb718870009ea9160d45bf236c97ac3506299b91ab03"
+      },
+      "flags": [
+        "--max-old-space-size=1024"
+      ]
+    },
+    {
+      "repo": "django",
+      "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "before": {
+        "ms": 6123,
+        "peakKiB": 209760,
+        "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
+        "files": 933,
+        "findings": 1223,
+        "digest": "ce8f7cd18ccc08404adecb356504c42100e662408709a9d8b30e7ea8faf9c774"
+      },
+      "blood": {
+        "ms": 2340,
+        "peakKiB": 331012,
+        "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
+        "files": 933,
+        "findings": 1223,
+        "digest": "ce8f7cd18ccc08404adecb356504c42100e662408709a9d8b30e7ea8faf9c774"
+      },
+      "flags": [
+        "--max-old-space-size=1024"
+      ]
+    },
+    {
+      "repo": "vscode",
+      "revision": "dc8a5bd88b01231e5f400c2d6e9b15b80ba60e62",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "before": {
+        "ms": 53720,
+        "peakKiB": 675384,
+        "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
+        "files": 10572,
+        "findings": 9542,
+        "digest": "92991e0ab390d9bd54b2c026f2697f648a37f86c7b6766b7b494ed9e8dccea7f"
+      },
+      "blood": {
+        "ms": 24721,
+        "peakKiB": 869392,
+        "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
+        "files": 10572,
+        "findings": 9542,
+        "digest": "92991e0ab390d9bd54b2c026f2697f648a37f86c7b6766b7b494ed9e8dccea7f"
+      },
+      "flags": [
+        "--max-old-space-size=1024"
+      ]
+    },
+    {
+      "repo": "swift-syntax",
+      "revision": "54fe234b7946bc74195d6143fa903ed28b0eba2c",
+      "baseline": "fd37a33aca8ebc8ae6c317284f43cbed37ba42ce",
+      "node": "v24.24.0",
+      "flags": [
+        "--liftoff-only",
+        "--max-old-space-size=1024"
+      ],
+      "before": {
+        "ms": 48059,
+        "peakKiB": 208236,
+        "sourceDigest": "bb1d46976807c7095718dc6281362c8188bc141c75dadebe68339741d7224756",
+        "files": 462,
+        "findings": 85,
+        "digest": "b227e2ca9c756056eaed04b831afe350182ccfdcc8bdd034b8304fb8faab0bd7"
+      },
+      "blood": {
+        "ms": 7421,
+        "peakKiB": 293268,
+        "sourceDigest": "bb1d46976807c7095718dc6281362c8188bc141c75dadebe68339741d7224756",
+        "files": 462,
+        "findings": 140,
+        "digest": "a46000a2af0d6efdda32cafe76950a7b731ce06735b5d3318fce9d7887cc388a"
+      },
+      "isolated": {
+        "ms": 125814,
+        "peakKiB": 143712,
+        "sourceDigest": "bb1d46976807c7095718dc6281362c8188bc141c75dadebe68339741d7224756",
+        "files": 462,
+        "findings": 140,
+        "digest": "a46000a2af0d6efdda32cafe76950a7b731ce06735b5d3318fce9d7887cc388a"
+      }
+    }
+  ],
+  "pandasEdits": {
+    "before": {
+      "repo": "pandas",
+      "revision": "f6b3856d5baf960c829c804278301d07d730e34d",
+      "path": "pandas/core/algorithms.py",
+      "sourceDigest": "984ae5d8e856357c30db6193e8c2260525a999c8defab7adfffa2ce66238073b",
+      "files": 422,
+      "node": "v24.24.0",
+      "samples": [
+        {
+          "phase": "graph",
+          "ms": 901,
+          "peakHostKiB": 346660,
+          "parses": 390,
+          "graphFiles": 390,
+          "graphBytes": 10187518,
+          "graphTransfers": 390,
+          "chains": 134,
+          "digest": "e30619241a9e03aa4cea3d22eb458502457d28b77778955300f01d575edca28a"
+        },
+        {
+          "phase": "unchanged",
+          "ms": 24,
+          "peakHostKiB": 346660,
+          "parses": 0,
+          "graphFiles": 0,
+          "graphBytes": 0,
+          "graphTransfers": 0,
+          "chains": 134,
+          "digest": "e30619241a9e03aa4cea3d22eb458502457d28b77778955300f01d575edca28a"
+        },
+        {
+          "phase": "edit",
+          "ms": 362,
+          "peakHostKiB": 369504,
+          "parses": 1,
+          "graphFiles": 390,
+          "graphBytes": 10187593,
+          "graphTransfers": 390,
+          "chains": 135,
+          "digest": "f3de854bf7a4b1308fb4759a3c887621bc1ce69662cc96a1b26aa537a5005eed"
+        },
+        {
+          "phase": "edit",
+          "ms": 423,
+          "peakHostKiB": 371592,
+          "parses": 1,
+          "graphFiles": 390,
+          "graphBytes": 10187592,
+          "graphTransfers": 390,
+          "chains": 134,
+          "digest": "3f6ed9207b673e95ccb2ad8d03a71b602c791bfb9ca935c83cc8b4871f5cccb2"
+        },
+        {
+          "phase": "edit",
+          "ms": 613,
+          "peakHostKiB": 373088,
+          "parses": 1,
+          "graphFiles": 390,
+          "graphBytes": 10187593,
+          "graphTransfers": 390,
+          "chains": 135,
+          "digest": "f3de854bf7a4b1308fb4759a3c887621bc1ce69662cc96a1b26aa537a5005eed"
+        }
+      ]
+    },
+    "blood": {
+      "repo": "pandas",
+      "revision": "f6b3856d5baf960c829c804278301d07d730e34d",
+      "path": "pandas/core/algorithms.py",
+      "sourceDigest": "984ae5d8e856357c30db6193e8c2260525a999c8defab7adfffa2ce66238073b",
+      "files": 422,
+      "node": "v24.24.0",
+      "samples": [
+        {
+          "phase": "graph",
+          "ms": 1296,
+          "peakHostKiB": 346852,
+          "parses": 390,
+          "graphFiles": 390,
+          "graphBytes": 10187518,
+          "graphTransfers": 390,
+          "chains": 134,
+          "digest": "e30619241a9e03aa4cea3d22eb458502457d28b77778955300f01d575edca28a"
+        },
+        {
+          "phase": "unchanged",
+          "ms": 22,
+          "peakHostKiB": 352740,
+          "parses": 0,
+          "graphFiles": 0,
+          "graphBytes": 0,
+          "graphTransfers": 0,
+          "chains": 134,
+          "digest": "e30619241a9e03aa4cea3d22eb458502457d28b77778955300f01d575edca28a"
+        },
+        {
+          "phase": "edit",
+          "ms": 98,
+          "peakHostKiB": 357220,
+          "parses": 1,
+          "graphFiles": 390,
+          "graphBytes": 1882772,
+          "graphTransfers": 81,
+          "chains": 135,
+          "digest": "f3de854bf7a4b1308fb4759a3c887621bc1ce69662cc96a1b26aa537a5005eed"
+        },
+        {
+          "phase": "edit",
+          "ms": 103,
+          "peakHostKiB": 361956,
+          "parses": 1,
+          "graphFiles": 390,
+          "graphBytes": 1882771,
+          "graphTransfers": 81,
+          "chains": 134,
+          "digest": "3f6ed9207b673e95ccb2ad8d03a71b602c791bfb9ca935c83cc8b4871f5cccb2"
+        },
+        {
+          "phase": "edit",
+          "ms": 99,
+          "peakHostKiB": 367076,
+          "parses": 1,
+          "graphFiles": 390,
+          "graphBytes": 1882772,
+          "graphTransfers": 81,
+          "chains": 135,
+          "digest": "f3de854bf7a4b1308fb4759a3c887621bc1ce69662cc96a1b26aa537a5005eed"
+        }
+      ]
+    }
+  }
+}

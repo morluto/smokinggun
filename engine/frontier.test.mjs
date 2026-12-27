@@ -65,6 +65,8 @@ test("a repeated call through an import and mutual recursion reaches a scan, the
   files[1].source = "export function lookup(x){return refs.has(x)}";
   const next = await session.update(files, {calls: true});
   assert.deepEqual(next.rescanned, ["b.ts"]);
+  assert.equal(next.stats.graphTransfers, 1);
+  assert.equal(next.stats.graphBytes, Buffer.byteLength(files[1].source));
   assert.deepEqual(next.hotspots, []);
 });
 
@@ -250,6 +252,14 @@ else: go(xs)
     first.hotspots.map((h) => [h.call.line, h.chain.map((c) => c.name)]),
     [[6, ["go", "walk"]]],
   );
+  const original = files[1].source;
+  for (const source of ["def walk(x): pass", "def walk(", original]) {
+    files[1].source = source;
+    const edited = await session.update(files, {calls: true});
+    assert.equal(edited.stats.graphTransfers, 1);
+    assert.deepEqual(edited.hotspots, source === original ? first.hotspots : []);
+    assert.deepEqual(edited.callCoverage.skippedSyntax, source === "def walk(" ? ["pkg/b.py"] : []);
+  }
   assert.deepEqual((await session.update(files.slice(0, 1), {calls: true})).hotspots, []);
 });
 
@@ -408,21 +418,97 @@ def outer(walk):
   assert.deepEqual((await session.update([{path: "opaque.py", source}], {calls: true})).hotspots, []);
 });
 
-test("bounded TypeScript programs retain local chains and mark cut imports unresolved", async () => {
-  const {analyzeCalls} = await import("./calls.mjs");
+test("inherited lookup and instance writes can hide a method on the child", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
   const files = [
+    ["lookup.py", "Parent", "def __getattribute__(self, key): return other"],
+    ["write.py", "Parent", "def __init__(self): self.walk = other"],
+    ["ordinary.py", "Parent", "def walk(self): pass"],
+    ["external.py", "Parent(External)", "pass"],
+  ].map(([path, base, body]) => ({
+    path,
+    source: `class ${base}:
+    ${body}
+class Child(Parent):
+    def walk(self): return sorted(rows)
+    def run(self):
+        for x in xs: self.walk()`,
+  }));
+  const {hotspots, callCoverage} = await session.update(files, {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.call.path),
+    ["external.py", "ordinary.py"],
+  );
+  assert.equal(callCoverage.methodSites, 2);
+});
+
+test("an edit moving an unchanged import across a program boundary invalidates both sides", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const padding = {path: "0.ts", source: ""};
+  const files = [
+    padding,
     {path: "a.ts", source: 'import {walk} from "./b"; while(active)walk()'},
     {path: "b.ts", source: "export function walk(){return rows.includes(1)};while(active)walk()"},
   ];
-  const whole = analyzeCalls(files);
+  const run = () => session.update(files, {calls: true});
+  const whole = await run();
   assert.equal(whole.hotspots.length, 2);
-  const split = analyzeCalls(files, 72);
+  const limit = 8 * 1024 * 1024;
+  padding.source = "//" + "x".repeat(limit - 74);
+  const split = await run();
   assert.equal(split.callCoverage.jsPartitions, 2);
   assert.equal(split.callCoverage.unresolved, whole.callCoverage.unresolved + 1);
   assert.deepEqual(
     split.hotspots.map((h) => h.call.path),
     ["b.ts"],
   );
+  padding.source += "é".repeat(37);
+  const joined = await run();
+  assert.deepEqual(joined.hotspots, whole.hotspots);
+  assert.deepEqual(joined.callCoverage, {...whole.callCoverage, files: 2, skippedOversize: ["0.ts"]});
+  assert.equal(joined.stats.graphFiles, 2);
+  assert.equal(joined.stats.graphTransfers, 2); // The previous request exceeded the retention limit.
+  files.shift();
+  const deleted = await run();
+  assert.equal(deleted.stats.graphFiles, 0);
+  assert.deepEqual(deleted.callCoverage.skippedOversize, []);
+});
+
+test("only changed call groups cross the worker boundary, including newly resolvable imports", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const js = {path: "x.ts", source: "function scan(){return rows.find(f)} while(ready)scan()"};
+  const caller = {path: "run.py", source: "from mod import walk\nfor x in xs: walk()"};
+  const target = {path: "mod.py", source: "def walk(): return sorted(rows) # é"};
+  const run = (...files) => session.update(files, {calls: true});
+  const first = await run(js, caller);
+  assert.equal(first.hotspots.length, 1);
+  const original = structuredClone(first.hotspots);
+  first.hotspots[0].chain.length = 0;
+  first.callCoverage.skippedSyntax.push("stale");
+  const added = await run(target, caller, js);
+  assert.deepEqual(
+    added.hotspots.map((h) => h.sink.path),
+    ["x.ts", "mod.py"],
+  );
+  assert.deepEqual(added.hotspots.slice(0, 1), original);
+  assert.deepEqual(added.callCoverage.skippedSyntax, []);
+  assert.equal(added.stats.graphFiles, 2);
+  assert.equal(added.stats.graphTransfers, 1);
+  assert.equal(added.stats.graphBytes, Buffer.byteLength(target.source));
+  const reordered = await run(js, caller, target);
+  assert.equal(reordered.stats.graphFiles, 0);
+  assert.deepEqual(reordered.hotspots, added.hotspots);
+  const removed = await run(js, caller);
+  assert.equal(removed.stats.graphFiles, 1);
+  assert.equal(removed.stats.graphBytes, 0);
+  assert.deepEqual(removed.hotspots, original);
+  await session.update([js, caller, target]);
+  const enabled = await run(js, caller, target);
+  assert.deepEqual(enabled.hotspots, added.hotspots);
+  assert.deepEqual(enabled.callCoverage, added.callCoverage);
 });
 
 test("direct constructor bodies and borrowed calls agree with the structural reference", async (t) => {
@@ -616,7 +702,6 @@ test("a scheduled abort interrupts graph construction on a warm structural cache
   const session = new Session();
   t.after(() => session.close());
   const files = [{path: "x.ts", source: "function work(){return rows.includes(1)} while(active)work()"}];
-  await import("./calls.mjs");
   await session.update(files);
   const controller = new AbortController();
   const pending = session.update(files, {calls: true, signal: controller.signal});
@@ -625,4 +710,21 @@ test("a scheduled abort interrupts graph construction on a warm structural cache
   const result = await session.update(files, {calls: true});
   assert.equal(result.stats.parses, 0);
   assert.equal(result.hotspots.length, 1);
+});
+
+test("large Python groups reuse bounded inputs and resolve imports across the retained prefix", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const caller = {path: "a.py", source: "from z import walk\nfor x in xs: walk(x)"};
+  const callee = {path: "z.py", source: "def walk(x): return sorted(x)\n#" + "x".repeat(8 * 1024 * 1024)};
+  const run = () => session.update([caller, callee], {calls: true, workers: 1});
+  const before = await run();
+  assert.equal(before.hotspots.length, 1);
+  callee.source = "def walk(x): return x";
+  const removed = await run();
+  assert.deepEqual(removed.hotspots, []);
+  assert.equal(removed.stats.graphTransfers, 1);
+  assert.equal(removed.stats.graphBytes, Buffer.byteLength(callee.source));
+  callee.source = "def walk(x): return sorted(x)";
+  assert.deepEqual((await run()).hotspots, before.hotspots);
 });

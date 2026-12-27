@@ -1,4 +1,107 @@
-import {parentPort, workerData} from "node:worker_threads";
-import {analyzeCalls} from "./calls.mjs";
+import {parentPort} from "node:worker_threads";
+import {relative, resolve} from "node:path";
+import {preparePythonModule, pythonCalls} from "./python-calls.mjs";
+import {emptyCoverage} from "./call-groups.mjs";
 
-parentPort.postMessage(analyzeCalls(workerData));
+// Each message describes complete, independent groups. A path alone references
+// the last successful message. Never resolve a missing import from this cache.
+let previous = new Map(),
+  javascriptCalls;
+parentPort.on("message", async (groups) => {
+  const next = new Map();
+  const results = [];
+  for (const {files, python, retain} of groups) {
+    if (!python) javascriptCalls ??= (await import("./calls.mjs")).javascriptCalls;
+    const inputs = files.map((file, index) => {
+      const input = typeof file === "string" ? previous.get(file) : python ? preparePythonModule(file) : file;
+      if (!input) throw new Error("Missing call worker input: " + file);
+      if (index < retain) next.set(input.path, input);
+      return input;
+    });
+    results.push(analyzeGroup({python, files: inputs}));
+  }
+  previous = next;
+  parentPort.postMessage(results);
+});
+
+// Propagate one shortest witness backwards. Each function enters the queue
+// once, even in a recursive component. No inferred execution counts.
+function analyzeGroup({files, python}) {
+  const hotspots = [];
+  const callCoverage = emptyCoverage();
+  const root = resolve("snapshot");
+  const incoming = new Map(),
+    witness = new Map(),
+    sites = [];
+  function location(node) {
+    if (node.path) return node;
+    const file = node.getSourceFile();
+    const {line, character} = file.getLineAndCharacterOfPosition(node.getStart(file));
+    return {path: relative(root, file.fileName).replaceAll("\\", "/"), line: line + 1, column: character + 1};
+  }
+  function record(call, owner, repeated, targets, kind) {
+    if (!targets?.length) {
+      callCoverage.unresolved++;
+      return;
+    }
+    callCoverage.resolved++;
+    if (kind) callCoverage.methodSites++;
+    if (targets.length > 1) callCoverage.polymorphic++;
+    const dispatch = kind ? {kind, candidates: targets.length} : undefined;
+    for (const target of targets) {
+      if (repeated) sites.push({call, target, dispatch});
+      if (owner) {
+        if (!incoming.has(target)) incoming.set(target, []);
+        incoming.get(target).push({owner, call, dispatch});
+      }
+    }
+  }
+  if (python) pythonCalls(files, {record, witness, callCoverage});
+  else javascriptCalls(files, {root, location, record, witness, callCoverage});
+  for (const target of witness.keys()) {
+    for (const {owner, call, dispatch} of incoming.get(target) ?? []) {
+      if (!witness.has(owner)) witness.set(owner, {target, call, dispatch});
+    }
+  }
+  for (const {call, target, dispatch} of sites) {
+    if (!witness.has(target)) continue;
+    const chain = [];
+    let fn = target,
+      edge = dispatch;
+    for (;;) {
+      const step = witness.get(fn);
+      const name = fn.path ? fn.name : (fn.name?.getText() ?? fn.parent.name?.getText() ?? "<anonymous>");
+      chain.push({
+        name,
+        ...(edge ? {dispatch: edge} : {}),
+        ...location(fn.location ?? fn),
+        ...(step.call ? {callsAt: location(step.call)} : {}),
+      });
+      if (!step.target) {
+        hotspots.push({
+          call: location(call),
+          chain,
+          operation: step.operation,
+          sink: step.sink,
+          confidence: "candidate",
+          cost:
+            step.operation === "membership"
+              ? "O(m × lookup cost), container and hashing costs unknown"
+              : step.operation === "sorted" || step.operation === "sort" || step.operation === "toSorted"
+                ? "O(m n log n) if each sort costs O(n log n)"
+                : "O(m n) if each traversal costs O(n)",
+          assumptions: [
+            "m executions of the indicated operation through this call site",
+            "n bounds the elements visited or sorted per execution",
+            "The indicated implementation executes and the operation has the assumed cost",
+            "Other work and recursive multiplicity are not bounded here",
+          ],
+        });
+        break;
+      }
+      edge = step.dispatch;
+      fn = step.target;
+    }
+  }
+  return {hotspots, callCoverage};
+}

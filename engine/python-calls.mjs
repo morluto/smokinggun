@@ -161,11 +161,14 @@ function implementations(scope, method, awaited) {
     let current = cls,
       body;
     for (let n = 0; current; current = current.base) {
-      if (++n > 16 || current.opaque || current.writes.has(method) || current.names.has("__getattribute__")) return;
+      // A visible instance write or lookup override can hide even the
+      // nearest class method. A missing distant base alone does not refute it.
+      if (++n > 16 || current.writes.has(method) || current.names.has("__getattribute__")) return;
+      if (body) continue;
+      if (current.opaque) return;
       if (current.names.has(method)) {
         body = current.names.get(method);
         if (!body?.receiver || body.opaque || (body.coroutine && !awaited)) return;
-        break;
       }
     }
     if (!body) return;
@@ -176,15 +179,24 @@ function implementations(scope, method, awaited) {
   return [...targets];
 }
 
+// Only file-local bindings and sinks survive an edit. Rebuild import
+// resolution, sorted() witnesses and propagation in the current graph.
+export function preparePythonModule({path, source, facts, complete}) {
+  if (!complete) return {path};
+  const sinks = new Map();
+  return {path, module: collect(path, source, facts, sinks), sinks};
+}
+
 export function pythonCalls(files, {record, witness, callCoverage}) {
   const modules = new Map();
-  for (const {path, source, facts, complete} of files) {
-    if (!complete) {
+  for (const {path, module, sinks} of files) {
+    if (!module) {
       callCoverage.skippedSyntax.push(path);
       continue;
     }
     callCoverage.files++;
-    modules.set(path, collect(path, source, facts, witness));
+    modules.set(path, module);
+    for (const [owner, sink] of sinks) witness.set(owner, sink);
   }
   for (const module of modules.values()) {
     for (const {scope, name, method, call, repeated, awaited} of module.calls) {

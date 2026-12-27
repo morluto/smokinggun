@@ -3,11 +3,17 @@ import test from "node:test";
 import {fileURLToPath} from "node:url";
 import {capture, scan} from "./engine.mjs";
 import {Session} from "./incremental.mjs";
+import {scanBloodBatch} from "../dist/scan/blood.js";
 const {scanWithTreeSitter} = await import(process.env.ORACLE ?? "../dist/scanners/tree-sitter-structural.js");
 
 async function parity(files) {
   const expected = [];
   for (const {path, source} of files) expected.push(await scanWithTreeSitter(path, source));
+  const portable = await scanBloodBatch(files);
+  for (const [i, {path}] of files.entries()) {
+    const {coverage, findings} = portable.get(path);
+    assert.deepEqual({coverage, findings}, expected[i], path);
+  }
   for (const workers of [1, 4]) {
     const results = await scan(files, workers);
     for (const [i, f] of files.entries()) assert.deepEqual(results[i], expected[i], f.path);

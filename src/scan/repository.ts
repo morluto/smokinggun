@@ -2,8 +2,9 @@ import {lstat, readdir, stat} from "node:fs/promises";
 import {relative, resolve} from "node:path";
 import {execa} from "execa";
 import {type CoverageRecordV1, type FindingV2, type ProblemV1, type ScanReportV2} from "../protocol/index.js";
-import {grammarLanguageForPath, parseWithTreeSitter} from "../parsers/tree-sitter-runtime.js";
-import {scanWithTreeSitter, type TreeStructuralResult} from "../scanners/tree-sitter-structural.js";
+import {scanBloodBatch} from "./blood.js";
+import {grammarLanguageForPath} from "../parsers/tree-sitter-runtime.js";
+import type {TreeStructuralResult} from "../scanners/tree-sitter-structural.js";
 import {
   scanPythonSemantic,
   type PythonSemanticResult,
@@ -191,12 +192,12 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
   const pythonSemanticSkipped: string[] = [];
   const batchFiles = runStructural
     ? sourceSnapshot.capturedFiles
-    : runPython && options.structuralBatch
+    : runPython
       ? sourceSnapshot.capturedFiles.filter((f) => extensionOf(f.path).toLowerCase() === ".py")
       : [];
   const batch =
-    (runStructural || runPython) && options.structuralBatch
-      ? await options.structuralBatch(
+    runStructural || runPython
+      ? await (options.structuralBatch ?? scanBloodBatch)(
           batchFiles.map(({path, text}) => ({path, source: text})),
           options.signal,
         )
@@ -222,19 +223,13 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
       if (runPython && extensionOf(file).toLowerCase() === ".py") pythonSemanticSkipped.push(reportPath);
       continue;
     }
-    const source = captured.text;
     analyzed += 1;
     analyzedFiles.push(file);
-    const treeStructural =
-      runStructural && batch
-        ? batch.get(reportPath)
-        : runStructural
-          ? await scanWithTreeSitter(reportPath, source, options.signal)
-          : undefined;
-    if (runStructural && batch && !treeStructural) throw new Error("Missing structural result for " + reportPath);
-    findings.push(...(treeStructural?.findings ?? []));
     if (runStructural) {
-      const parserResult = treeStructural?.coverage ?? (await parseWithTreeSitter(reportPath, source, options.signal));
+      const treeStructural = batch?.get(reportPath);
+      if (!treeStructural) throw new Error("Missing structural result for " + reportPath);
+      findings.push(...treeStructural.findings);
+      const parserResult = treeStructural.coverage;
       const parserEntry = parserEntryFor(parserResult.language);
       parserEntry.discovered += 1;
       if (parserResult.status === "complete") parserEntry.analyzed += 1;

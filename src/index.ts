@@ -8,7 +8,7 @@ export {importPprof, importPerfettoSummary} from "./adapters/profiles.js";
 export {parseMeasurement, parseMeasurementArtifact} from "./measurements/artifacts.js";
 export {importScip} from "./context/scip.js";
 export {buildTypeScriptIndex} from "./context/index.js";
-export {scanPythonSemantic} from "./scanners/python-semantic.js";
+export {scanPythonSemantic} from "./scan/blood.js";
 export {
   loadLatestInvestigation,
   recordInvestigationSnapshot,
