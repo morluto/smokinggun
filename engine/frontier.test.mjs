@@ -564,3 +564,35 @@ test("Python graph order and equal-length witness selection do not depend on sna
   session.close();
   assert.deepEqual(await read(), expected);
 });
+
+test("only Python parameter names shadow calls, excluding annotations, comments and defaults", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `def search(): return sorted(rows)
+def work(mode="sorted"): return sorted(rows)
+def lookup(callback: search=search, /, **options): return search()
+def typed(x: "sorted", *, name=search()): return sorted(rows)
+def comments(x, # sorted
+             y): return sorted(rows)
+def plain(search): return search()
+def annotated(search: Fn = None): return search()
+def variadic(*search: Args): return search()
+def keywords(**search): return search()
+def default_only(x=search()) -> search(): return x
+for x in xs:
+    work()
+    lookup()
+    typed(x)
+    comments(x,x)
+    plain(x)
+    annotated(x)
+    variadic(x)
+    keywords()
+    default_only()
+`;
+  const {hotspots} = await session.update([{path: "args.py", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.chain.map((fn) => fn.name)),
+    [["work"], ["lookup", "search"], ["typed"], ["comments"]],
+  );
+});

@@ -372,6 +372,34 @@ const char *sg_operand(uint32_t i) {
   return *name ? name : "?";
 }
 
+// Parameters bind only their names. Annotations and defaults are evaluated
+// outside the body, so never walk their identifiers as local declarations.
+static void parameter_names(TSNode parameters) {
+  bool first = true;
+  TSTreeCursor params = ts_tree_cursor_new(parameters);
+  if (ts_tree_cursor_goto_first_child(&params))
+    do {
+      TSNode param = ts_tree_cursor_current_node(&params);
+      if (!ts_node_is_named(param) || ts_node_is_extra(param))
+        continue;
+      if (is(param, "typed_default_parameter") ||
+          is(param, "default_parameter"))
+        param = field(param, "name");
+      else if (is(param, "typed_parameter"))
+        param = ts_node_named_child(param, 0);
+      bool splat = is(param, "list_splat_pattern") ||
+                   is(param, "dictionary_splat_pattern");
+      if (splat)
+        param = ts_node_named_child(param, 0);
+      if (is(param, "identifier"))
+        printf("@%u 1 0 parameter %s %u %u\n", depth,
+               first && !splat ? "first" : "-", ts_node_start_byte(param),
+               ts_node_end_byte(param));
+      first = false;
+    } while (ts_tree_cursor_goto_next_sibling(&params));
+  ts_tree_cursor_delete(&params);
+}
+
 // Only transfer positions, never arbitrary Python source in the line protocol.
 // The host resolves these spans against its immutable snapshot.
 void sg_fact(void) {
@@ -392,7 +420,12 @@ void sg_fact(void) {
              ts_node_end_byte(lhs));
     }
   }
-  if (!strcmp(role, "alias") || !strcmp(role, "parameters"))
+  if (!strcmp(role, "parameters")) {
+    parameter_names(node);
+    kind = "omit";
+  } else if (!strcmp(role, "return_type") || !strcmp(role, "type_parameters"))
+    kind = "omit";
+  else if (!strcmp(role, "alias"))
     kind = "bind";
   else if (is(node, "class_definition")) {
     kind = "class";

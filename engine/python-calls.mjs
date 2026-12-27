@@ -40,6 +40,12 @@ function collect(path, source, facts, witness) {
     const {scope} = parent;
     const text = () => bytes.toString("utf8", Number(start), Number(end));
     const location = () => point(Number(row), Number(col));
+    if (kind === "parameter") {
+      const name = text();
+      if (scope.cls && role === "first") scope.receiver = name === "self";
+      bind(scope, name);
+      continue;
+    }
     if (kind === "write") {
       const member = /^self\s*\.\s*(\w+)$/.exec(text());
       if (scope.cls && member) {
@@ -58,7 +64,8 @@ function collect(path, source, facts, witness) {
       parent.repeated || (parent.loop && depth === parent.depth + 1 && (role === "body" || role === "condition"));
     const frame = {depth, scope, repeated};
     stack.push(frame);
-    if (kind === "await") frame.awaiting = true;
+    if (kind === "omit") frame.skip = true;
+    else if (kind === "await") frame.awaiting = true;
     else if (kind === "class") {
       const header = /^class\s+(\w+)\s*(?:\(\s*(\w*)\s*\))?\s*:\s*$/.exec(text());
       if (!header || depth !== 1) {
@@ -79,8 +86,7 @@ function collect(path, source, facts, witness) {
       frame.scope = fn;
       frame.repeated = false;
     } else if (kind === "bind") {
-      if (scope.cls && role === "parameters") scope.receiver = /^\(\s*self\s*[,):]/.test(text());
-      else if (scope.cls && /\bself\b/.test(text())) scope.rebound = true;
+      if (scope.cls && /\bself\b/.test(text())) scope.rebound = true;
       block(scope, text());
       frame.skip = true;
     } else if (kind === "import_from_statement" || kind === "import_statement") {
