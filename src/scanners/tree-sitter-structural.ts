@@ -193,9 +193,18 @@ const functionTypes = new Set([
   "generator_function_declaration",
 ]);
 
+const expressionWrappers = new Set([
+  "parenthesized_expression",
+  "as_expression",
+  "satisfies_expression",
+  "type_assertion",
+  "non_null_expression",
+]);
+
 function functionDepth(node: Node, depth: number): number {
+  if (node.type === "generator_function") return 0;
   let expression = node;
-  while (expression.parent?.type === "parenthesized_expression") expression = expression.parent;
+  while (expression.parent && expressionWrappers.has(expression.parent.type)) expression = expression.parent;
   const parent = expression.parent;
   if (parent?.type === "member_expression") {
     const method = parent.childForFieldName("property")?.text;

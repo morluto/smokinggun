@@ -85,3 +85,24 @@ it("finds scans in inline iteration callbacks without charging deferred function
     expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 7, 8, 9, 11, 12]);
   }
 });
+
+it("looks through type-only wrappers on callbacks and immediate invocations", async () => {
+  const text = [
+    "rows.map((row => refs.includes(row)) as Handler);",
+    "rows.filter((row => refs.includes(row)) satisfies Handler);",
+    "rows.map((row => refs.includes(row))!);",
+    "rows.map(<Handler>(row => refs.includes(row)));",
+    "for (const row of rows) {",
+    "  ((() => refs.sort()) as Task)();",
+    "  const later = (() => refs.sort()) as Task;",
+    "  (function* () { refs.sort(); })();",
+    "}",
+  ].join("\n");
+  const path = "wrapped.ts";
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  for (const result of [structural, semantic]) {
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 3, 4, 6]);
+  }
+});

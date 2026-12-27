@@ -284,8 +284,16 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
 }
 
 function functionDepth(node: ts.Node, depth: number): number {
+  if (ts.isFunctionExpression(node) && node.asteriskToken) return 0;
   let expression = node;
-  while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
+  while (
+    ts.isParenthesizedExpression(expression.parent) ||
+    ts.isAsExpression(expression.parent) ||
+    ts.isSatisfiesExpression(expression.parent) ||
+    ts.isTypeAssertionExpression(expression.parent) ||
+    ts.isNonNullExpression(expression.parent)
+  )
+    expression = expression.parent;
   const member = expression.parent;
   if (
     ts.isPropertyAccessExpression(member) &&
