@@ -464,7 +464,12 @@ try {
   )
     throw new Error("strict incomplete machine stream contract failed");
 
+  // Exercise a V8-only process flag and an ESM string entry in the same scan.
   const selectedScanner = await run([
+    "--expose-gc",
+    "--input-type=module",
+    "--eval",
+    `import "./${entry}";`,
     entry,
     "scan",
     "fixtures/corpus/typescript",
