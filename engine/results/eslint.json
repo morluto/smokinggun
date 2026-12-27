@@ -1,0 +1,43 @@
+{
+  "repo": "eslint",
+  "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+  "node": "v24.24.0",
+  "files": 1490,
+  "bytes": 14057103,
+  "snapshot": "4bb6cd220ada68237aea87be14ed83a8b3f47c8e15ee5ac1e0820c43ffe75999",
+  "findings": 362,
+  "partial": 8,
+  "unavailable": 0,
+  "edit": "Makefile.js",
+  "rescanned": 1,
+  "mismatches": 0,
+  "milliseconds": {
+    "capture": [
+      185.41
+    ],
+    "oracle": [
+      4177.49,
+      4690.67,
+      4695.23
+    ],
+    "one": [
+      3074.1,
+      2758.42,
+      3025.09
+    ],
+    "four": [
+      1014.29,
+      957.75,
+      831.33
+    ],
+    "index": [
+      1175.54
+    ],
+    "unchanged": [
+      38.41
+    ],
+    "edit": [
+      49.58
+    ]
+  }
+}

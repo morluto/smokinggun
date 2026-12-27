@@ -1,0 +1,11 @@
+[
+  {
+    "repo": "vscode",
+    "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
+    "policyFindings": 9538,
+    "oracleMs": 48141.220631,
+    "nativeIndexMs": 23343.853831999993,
+    "nativeUnchangedMs": 8964.862542999996,
+    "equalExcludingTimings": true
+  }
+]

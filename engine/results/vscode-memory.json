@@ -1,0 +1,14 @@
+{
+  "vscode": {
+    "oracle": {
+      "files": 16419,
+      "findings": 17514,
+      "peakCombinedKiB": 3755536
+    },
+    "four": {
+      "files": 16419,
+      "findings": 17514,
+      "peakCombinedKiB": 1441352
+    }
+  }
+}

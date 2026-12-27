@@ -1,0 +1,43 @@
+{
+  "repo": "vscode",
+  "revision": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+  "node": "v24.24.0",
+  "files": 16419,
+  "bytes": 268282143,
+  "snapshot": "626e153a38f4b9be9cfda492c46595e6d584d5bcc2e4603148822b87b9b720a1",
+  "findings": 17514,
+  "partial": 69,
+  "unavailable": 0,
+  "edit": ".agents/skills/launch/playwrightScripts/focus-chat-input.ts",
+  "rescanned": 1,
+  "mismatches": 0,
+  "milliseconds": {
+    "capture": [
+      2247.44
+    ],
+    "oracle": [
+      94281.5,
+      95973.75,
+      84236.96
+    ],
+    "one": [
+      69462.3,
+      53662.76,
+      56399.86
+    ],
+    "four": [
+      20449.62,
+      20363.83,
+      16164.9
+    ],
+    "index": [
+      24082.82
+    ],
+    "unchanged": [
+      1034.81
+    ],
+    "edit": [
+      1239.8
+    ]
+  }
+}
