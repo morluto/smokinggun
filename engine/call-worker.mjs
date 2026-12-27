@@ -10,6 +10,9 @@ let previous = new Map(),
 parentPort.on("message", async (groups) => {
   const next = new Map();
   const results = [];
+  // Keep earlier programs collectible while compiling a large snapshot.
+  // A full multi-program request retires the worker after this batch.
+  const cacheSyntax = groups.filter((group) => !group.python).length === 1;
   for (const {files, python, retain} of groups) {
     if (!python) javascriptCalls ??= (await import("./calls.mjs")).javascriptCalls;
     const inputs = files.map((file, index) => {
@@ -18,7 +21,7 @@ parentPort.on("message", async (groups) => {
       if (index < retain) next.set(input.path, input);
       return input;
     });
-    results.push(analyzeGroup({python, files: inputs}));
+    results.push(analyzeGroup({python, files: inputs, cacheSyntax}));
   }
   previous = next;
   parentPort.postMessage(results);
@@ -26,7 +29,7 @@ parentPort.on("message", async (groups) => {
 
 // Propagate one shortest witness backwards. Each function enters the queue
 // once, even in a recursive component. No inferred execution counts.
-function analyzeGroup({files, python}) {
+function analyzeGroup({files, python, cacheSyntax}) {
   const hotspots = [];
   const callCoverage = emptyCoverage();
   const root = resolve("snapshot");
@@ -62,7 +65,7 @@ function analyzeGroup({files, python}) {
     sites.push({call, target, dispatch: {kind: "iteration-callback", method, candidates: 1}});
   }
   if (python) pythonCalls(files, {record, witness, callCoverage});
-  else javascriptCalls(files, {root, location, record, recordCallback, witness, callCoverage});
+  else javascriptCalls(files, {cacheSyntax, root, location, record, recordCallback, witness, callCoverage});
   for (const target of witness.keys()) {
     for (const {owner, call, dispatch} of incoming.get(target) ?? []) {
       if (!witness.has(owner)) witness.set(owner, {target, call, dispatch});

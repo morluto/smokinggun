@@ -1,0 +1,139 @@
+{
+  "baseline": "d9e05625341507c8dae6b0e39a48ed91f82bc1d4",
+  "order": ["baseline-first", "candidate-first", "baseline-first"],
+  "cases": [
+    {
+      "repo": "eslint",
+      "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "path": "lib/cli.js",
+      "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+      "files": 454,
+      "node": "v24.24.0",
+      "phase": ["graph", "unchanged", "edit", "edit", "edit", "edit", "edit", "edit"],
+      "parses": [0, 0, 1, 1, 1, 1, 1, 1],
+      "graphFiles": [454, 0, 454, 454, 454, 454, 454, 454],
+      "graphTransfers": [454, 0, 1, 1, 454, 1, 1, 454],
+      "graphBytes": [3157423, 0, 15034, 15029, 3157514, 15029, 15034, 3157509],
+      "chains": [280, 280, 281, 280, 281, 280, 281, 280],
+      "digest": [
+        "05dd4d19dcf3eb798aadf28c0eda7d1e52e69cb2177f3a1b262080d6ff7c3810",
+        "05dd4d19dcf3eb798aadf28c0eda7d1e52e69cb2177f3a1b262080d6ff7c3810",
+        "25634d05c16c324ded1c08d89f0918c6b6d7f74703ef28ccc4009a6f982c132e",
+        "61a0cbeed493d7ef4829710ad09676ec473d42fe0be9cfc49d1111c59ef22b6e",
+        "25634d05c16c324ded1c08d89f0918c6b6d7f74703ef28ccc4009a6f982c132e",
+        "61a0cbeed493d7ef4829710ad09676ec473d42fe0be9cfc49d1111c59ef22b6e",
+        "25634d05c16c324ded1c08d89f0918c6b6d7f74703ef28ccc4009a6f982c132e",
+        "61a0cbeed493d7ef4829710ad09676ec473d42fe0be9cfc49d1111c59ef22b6e"
+      ],
+      "baseline": {
+        "ms": [
+          [2974, 11, 1546, 1305, 2690, 1809, 1585, 2504],
+          [2618, 10, 1498, 1219, 1909, 1264, 1171, 2290],
+          [3784, 10, 1777, 1460, 2312, 1583, 1388, 3078]
+        ],
+        "peakHostKiB": [617940, 634004, 614392]
+      },
+      "candidate": {
+        "ms": [
+          [3098, 14, 1003, 1040, 2299, 830, 877, 2416],
+          [3005, 9, 686, 582, 2174, 1040, 608, 2224],
+          [3033, 17, 857, 919, 2550, 715, 668, 2545]
+        ],
+        "peakHostKiB": [481120, 496464, 461140]
+      }
+    },
+    {
+      "repo": "vite",
+      "revision": "744c1c3c6a98234674b51a081467c4c17e16337f",
+      "path": "packages/vite/src/node/config.ts",
+      "sourceDigest": "9f7edb671684f9eb78f4e0687f12e55d98b4c2ffcfd70d27edd6402fdcdaf549",
+      "files": 1253,
+      "node": "v24.24.0",
+      "phase": ["graph", "unchanged", "edit", "edit", "edit", "edit", "edit", "edit"],
+      "parses": [0, 0, 1, 1, 1, 1, 1, 1],
+      "graphFiles": [1253, 0, 1253, 1253, 1253, 1253, 1253, 1253],
+      "graphTransfers": [1253, 0, 1, 1, 1, 1253, 1, 1],
+      "graphBytes": [2278926, 0, 93411, 93406, 93411, 2279012, 93411, 93406],
+      "chains": [216, 216, 217, 216, 217, 216, 217, 216],
+      "digest": [
+        "d64ad53b4f20cc1de76a9e1a5adf31302958d5bfb340f48ede52121829e8e4e5",
+        "d64ad53b4f20cc1de76a9e1a5adf31302958d5bfb340f48ede52121829e8e4e5",
+        "2d1dfbb1e9afc35331d042bf414692b0870861aa7181c8092c76259f1d60e625",
+        "d26be84a70dc77bfaa8e7cecd4be4c0da996832e7d74bffb9f9d2178b65fded7",
+        "2d1dfbb1e9afc35331d042bf414692b0870861aa7181c8092c76259f1d60e625",
+        "d26be84a70dc77bfaa8e7cecd4be4c0da996832e7d74bffb9f9d2178b65fded7",
+        "2d1dfbb1e9afc35331d042bf414692b0870861aa7181c8092c76259f1d60e625",
+        "d26be84a70dc77bfaa8e7cecd4be4c0da996832e7d74bffb9f9d2178b65fded7"
+      ],
+      "baseline": {
+        "ms": [
+          [2340, 25, 1447, 1329, 1266, 2663, 1729, 1446],
+          [3402, 15, 1697, 1214, 1346, 2628, 2087, 2051],
+          [3305, 19, 2011, 1704, 1507, 2661, 1928, 1490]
+        ],
+        "peakHostKiB": [699688, 748232, 688204]
+      },
+      "candidate": {
+        "ms": [
+          [2675, 16, 860, 999, 796, 2729, 1051, 803],
+          [2876, 20, 1260, 750, 1148, 2529, 961, 846],
+          [3478, 16, 856, 806, 976, 2198, 816, 751]
+        ],
+        "peakHostKiB": [519736, 553632, 545684]
+      }
+    }
+  ],
+  "multiProgram": {
+    "repo": "TypeScript",
+    "revision": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/compiler/checker.ts",
+    "sourceDigest": "f411dbd160ba229df484be769922fed6849791aa653713ed8efe7f9aafafb571",
+    "files": 837,
+    "node": "v24.24.0",
+    "graphFiles": 836,
+    "digest": "841a5cc1fa07f5079c8fe87fdf0538dc99f6c2986cf293c6b9123e6468e2cc2b",
+    "rounds": 0,
+    "refreshes": 1,
+    "heap1536": {
+      "baseline": [
+        {
+          "graphMs": 15421,
+          "peakHostKiB": 850392
+        },
+        null
+      ],
+      "unrestricted": [
+        {
+          "graphMs": 15547,
+          "peakHostKiB": 1204024
+        },
+        {
+          "graphMs": 14792,
+          "peakHostKiB": 1044268
+        }
+      ],
+      "revised": [
+        {
+          "graphMs": 15155,
+          "peakHostKiB": 1008532
+        },
+        {
+          "graphMs": 16279,
+          "peakHostKiB": 1022560
+        }
+      ]
+    },
+    "heap512semiSpace4": {
+      "baseline": {
+        "graphMs": 15737,
+        "peakHostKiB": 604548
+      },
+      "unrestricted": null,
+      "revised": {
+        "graphMs": 17170,
+        "peakHostKiB": 601072
+      }
+    },
+    "missing": "A null result means the process was killed."
+  }
+}
