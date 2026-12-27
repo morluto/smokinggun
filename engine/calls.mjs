@@ -177,11 +177,12 @@ function enclosingCallback(fn, checker) {
   if (call.arguments[0] === expr && iterationMethods.has(operation(call, checker))) return "iteration";
 }
 
+// The worker preserves input identity only for retained, unchanged files.
+// Never keep a program, checker or resolved edge across requests.
+const syntax = new WeakMap();
+
 export function javascriptCalls(files, {root, location, record, recordCallback, witness, callCoverage}) {
-  const input = prepareSnapshotTypeScriptAnalysis(
-    root,
-    files.map(({path, source}) => ({path, text: source})),
-  );
+  const input = prepareSnapshotTypeScriptAnalysis(root, files, syntax);
   const checker = input.program?.getTypeChecker();
   const children = new Map(),
     sources = [];

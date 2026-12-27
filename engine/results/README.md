@@ -149,6 +149,26 @@ compare_session /path/to/vscode src/vs/base/common/uri.ts 0 9
 
 The JSON stores per-run timings and counters in sample order. Digests, chain counts and native parse counts are shared after comparison. The two refresh arrays come from the separate unchanged run. The uncapped memory measurement is from the intermediate implementation, before adding the cumulative compilation limit.
 
+# Reusing parsed JS and TS files in the native call worker
+
+An edit used to transfer only the changed text but parse every file in the affected TypeScript program. The worker now keeps syntax trees in a weak map keyed by retained input objects. A hit requires the same resolved path and text. A request for a new source file bypasses the cache. The worker builds a fresh program, type checker and call graph against the current snapshot. This keeps a new dependency, a removed declaration or a changed override visible to an unchanged caller. The existing worker retirement policy still applies. There is no syntax cache in the installed CLI.
+
+[Samples, revisions and output digests](typescript-syntax.json) compare the [previous build](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4) with syntax reuse on shared Linux, Node 24.24.0. Each of three fresh processes per build ran an initial graph, an unchanged update and six in-memory edits. The candidate ran second, first, then second. The tables in the sample file follow that phase order. All 48 paired results matched, including structural results, ordered hotspots and coverage.
+
+| Edited path | Files in rebuilt program | Median edit ms | Median peak host MiB | Initial graph ms |
+| --- | ---: | ---: | ---: | ---: |
+| ESLint lib/cli.js | 454 | 1,584 → 961 | 603 → 470 | 2,974 → 3,033 |
+| Vite packages/vite/src/node/config.ts | 1,253 | 1,700.5 → 910.5 | 683 → 533 | 3,305 → 2,876 |
+
+Each row compares 18 edits per build. Peak memory and initial graph times use the median across three processes. Host RSS includes worker threads and excludes native child processes. The edit median and peak RSS fell in all six pairs. Timings include worker restarts. The first graph has no cached syntax, and startup timings varied in both directions. The recorded parses field counts native structural parses. Graph file counts describe the scope of relinking, including files whose TypeScript syntax was reused.
+
+Build both revisions separately. From the candidate checkout, run with each recorded root and edited path. The benchmark edits only the captured source in memory.
+
+```sh
+CALL_SESSION="$baseline/engine/incremental.mjs" node engine/benchmark-reuse.mjs "$root" "$path" 6 1 > "$scratch/baseline.json"
+CALL_EXPECTED="$scratch/baseline.json" node engine/benchmark-reuse.mjs "$root" "$path" 6 1
+```
+
 # Dispatch and integration checks
 
 [Raw parity results](main-parity.json) compare with a separately compiled [main at 4890de4](https://github.com/morluto/smokinggun/commit/4890de42def6049bdb375e9c1897335b55360dfa). All 20,963 ordered structural results and 2,952 Python semantic results matched. This includes 80 partial structural results. The oracle compares coverage, locations, identifiers and finding contents. The call graph is additional evidence and has no equivalent on main.

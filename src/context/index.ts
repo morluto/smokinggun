@@ -61,12 +61,13 @@ export function prepareTypeScriptAnalysis(files: ReadonlyArray<string>): TypeScr
 export function prepareSnapshotTypeScriptAnalysis(
   root: string,
   sources: ReadonlyArray<TypeScriptSourceInput>,
+  syntax?: WeakMap<TypeScriptSourceInput, ts.SourceFile>,
 ): TypeScriptAnalysis {
   const absoluteRoot = resolve(root);
   const selectedSources = sources
     .filter((source) => supportedExtensions.has(extensionOf(source.path)))
-    .map((source) => ({path: resolve(absoluteRoot, source.path), text: source.text}));
-  const sourceTexts = new Map(selectedSources.map((source) => [canonicalPath(source.path), source.text] as const));
+    .map((input) => ({path: resolve(absoluteRoot, input.path), text: input.text, input}));
+  const byPath = new Map(selectedSources.map((source) => [canonicalPath(source.path), source] as const));
   const sourcePaths = selectedSources.map((source) => source.path);
   const canonicalSourcePaths = sourcePaths.map(canonicalPath);
   if (sourcePaths.length === 0) return {_tag: "NoSupportedTypeScriptSources"};
@@ -87,16 +88,23 @@ export function prepareSnapshotTypeScriptAnalysis(
   const host: ts.CompilerHost = {
     ...baseHost,
     directoryExists: (directory) => directories.has(canonicalPath(resolve(directory))),
-    fileExists: (path) => sourceTexts.has(canonicalPath(resolve(path))),
+    fileExists: (path) => byPath.has(canonicalPath(resolve(path))),
     getCurrentDirectory: () => absoluteRoot,
     getDefaultLibFileName: () => resolve(absoluteRoot, ".smokinggun-no-lib.d.ts"),
     getDirectories: (directory) => [...(directories.get(canonicalPath(resolve(directory))) ?? [])],
-    getSourceFile: (path, languageVersion) => {
-      const absolutePath = canonicalPath(resolve(path));
-      const text = sourceTexts.get(absolutePath);
-      return text === undefined ? undefined : ts.createSourceFile(resolve(path), text, languageVersion, true);
+    getSourceFile: (path, languageVersion, _onError, createNew) => {
+      const fileName = resolve(path);
+      const source = byPath.get(canonicalPath(fileName));
+      if (!source) return;
+      // Parsing options are fixed for this host. A new program still resolves
+      // imports and globals against the complete current snapshot.
+      const prior = syntax?.get(source.input);
+      if (!createNew && prior && prior.fileName === fileName && prior.text === source.text) return prior;
+      const parsed = ts.createSourceFile(fileName, source.text, languageVersion, true);
+      syntax?.set(source.input, parsed);
+      return parsed;
     },
-    readFile: (path) => sourceTexts.get(canonicalPath(resolve(path))),
+    readFile: (path) => byPath.get(canonicalPath(resolve(path)))?.text,
     realpath: (path) => resolve(path),
     writeFile: () => undefined,
   };
