@@ -6,7 +6,27 @@ import {prepareSnapshotTypeScriptAnalysis} from "../dist/context/index.js";
 import {iterationMethods} from "../dist/scanners/loop-context.js";
 
 const lookups = new Set(["includes", "indexOf", "lastIndexOf"]);
-const collectionTypes = new Set(["Array", "ReadonlyArray", "String", "Map", "ReadonlyMap", "Set", "ReadonlySet"]);
+const collectionTypes = new Set([
+  "Array",
+  "ReadonlyArray",
+  "String",
+  "Map",
+  "ReadonlyMap",
+  "Set",
+  "ReadonlySet",
+  "Int8Array",
+  "Int16Array",
+  "Int32Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Uint16Array",
+  "Uint32Array",
+  "Float16Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+]);
 // noLib prevents implicit libraries, but the snapshot itself can contain
 // global library declarations (for example, TypeScript's lib.es5.d.ts).
 function librarySignature(decl) {

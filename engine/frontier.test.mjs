@@ -770,8 +770,17 @@ test("snapshot library signatures preserve variable-length scans and skip bounde
     "while (active) { fixed(x); dynamic(x); typed(xs, x); }",
     'function stringSearch(s: string) { return s.indexOf(":"); }',
     "while (active) stringSearch(input);",
+    "function check(bytes: Uint8Array) {return bytes.includes(1)}",
+    "function custom(xs: LookupArray) {return xs.includes(1)}",
+    "while (active) {check(bytes); custom(xs);}",
+    "function run(xs: Float32Array) {xs.map(dynamic)}",
   ].join("\n");
-  const signatures = "interface Array<T> { lastIndexOf(x:T):number } interface String { indexOf(x:string):number }";
+  const signatures = `
+    interface Array<T> { lastIndexOf(x:T):number }
+    interface String { indexOf(x:string):number }
+    interface Uint8Array { includes(value:number):boolean }
+    interface LookupArray { includes(value:number):boolean }
+    interface Float32Array { map(f:Function):Float32Array }`;
   const {hotspots} = await session.update(
     [
       {path: "index.ts", source},
@@ -781,6 +790,6 @@ test("snapshot library signatures preserve variable-length scans and skip bounde
   );
   assert.deepEqual(
     hotspots.map((h) => h.chain[0].name),
-    ["dynamic", "typed", "stringSearch"],
+    ["dynamic", "typed", "stringSearch", "check", "dynamic"],
   );
 });
