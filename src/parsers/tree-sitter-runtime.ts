@@ -1,3 +1,4 @@
+import {grammarLanguageForPath, type GrammarName} from "../source-languages.js";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
 import {Language, Parser, type Node, type Tree} from "web-tree-sitter";
@@ -51,9 +52,7 @@ const grammarFiles = {
   swift: "tree-sitter-swift.wasm",
   tsx: "tree-sitter-tsx.wasm",
   typescript: "tree-sitter-typescript.wasm",
-} as const;
-
-type GrammarName = keyof typeof grammarFiles;
+} as const satisfies Record<GrammarName, string>;
 
 let initialization: Promise<void> | undefined;
 const languages = new Map<GrammarName, Promise<Language>>();
@@ -187,52 +186,6 @@ function loadLanguage(language: GrammarName): Promise<Language> {
   const loaded = Language.load(path);
   languages.set(language, loaded);
   return loaded;
-}
-
-/** Return the pinned grammar name selected for a supported source path. */
-export function grammarLanguageForPath(path: string): GrammarName | undefined {
-  const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
-  switch (extension) {
-    case ".c":
-    case ".h":
-      return "c";
-    case ".cc":
-    case ".cpp":
-    case ".cxx":
-    case ".hpp":
-    case ".hh":
-      return "cpp";
-    case ".cs":
-      return "csharp";
-    case ".go":
-      return "go";
-    case ".java":
-      return "java";
-    case ".kt":
-    case ".kts":
-      return "kotlin";
-    case ".js":
-    case ".jsx":
-    case ".mjs":
-    case ".cjs":
-      return "javascript";
-    case ".php":
-      return "php";
-    case ".py":
-      return "python";
-    case ".rb":
-      return "ruby";
-    case ".rs":
-      return "rust";
-    case ".swift":
-      return "swift";
-    case ".tsx":
-      return "tsx";
-    case ".ts":
-      return "typescript";
-    default:
-      return undefined;
-  }
 }
 
 function isGrammarName(value: string): value is GrammarName {

@@ -40,6 +40,36 @@ describe("repository scan seam", () => {
       expect(finding.relatedFindings).toEqual([...finding.relatedFindings].sort());
   }, 30_000);
 
+  it("discovers explicit TypeScript modules and Kotlin scripts across scan backends", async () => {
+    const root = await temporaryDirectory();
+    for (const file of ["one.mts", "two.cts"]) {
+      await writeFile(
+        join(root, file),
+        "export function f(xs: number[]) { for (const x of xs) for (const y of xs) consume(x,y) }",
+      );
+    }
+    await writeFile(join(root, "build.gradle.kts"), "for (x in xs) { for (y in ys) println(y) }\n");
+    await writeFile(join(root, "other.ts"), "invalid code!");
+    const scope = parseScanScope([".MTS,.cts,.kts"]);
+    if ("schemaVersion" in scope) throw new Error(scope.detail);
+    const {report} = await scanRepository(root, {...defaultScanOptions, scope});
+    expect(report.coverage.find((entry) => entry.scanner === "smokinggun.typescript-semantic")).toMatchObject({
+      filesAnalyzed: 2,
+      parseStatus: "partial",
+    });
+    expect(
+      report.findings
+        .filter((f) => f.ruleId === "nested-or-callback-loop")
+        .map((f) => [f.location.path, f.language])
+        .sort(),
+    ).toEqual([
+      ["build.gradle.kts", "kotlin"],
+      ["one.mts", "typescript"],
+      ["two.cts", "typescript"],
+    ]);
+    expect(report.inventory?.manifests).toContain("build.gradle.kts");
+  });
+
   it("reports one partial-parse diagnostic for each incomplete tree-sitter parse", async () => {
     const root = await temporaryDirectory();
     await writeFile(join(root, "broken.ts"), "export function broken( {\n", "utf8");

@@ -1,6 +1,6 @@
 import {CallWorker} from "./call-client.mjs";
 import {createHash} from "node:crypto";
-import {grammarLanguageForPath} from "../dist/parsers/tree-sitter-runtime.js";
+import {grammarLanguageForPath, isTypeScriptPath} from "../dist/source-languages.js";
 import {combineCalls, partitionCalls} from "./call-groups.mjs";
 import {Pool} from "./engine.mjs";
 
@@ -33,10 +33,6 @@ async function updateCalls(snapshot, cache, previous, worker, stats, signal) {
   return {groups: next, output: combineCalls(next.values(), skippedOversize)};
 }
 
-function relevant(path) {
-  return /\.(?:[cm]?js|jsx|ts|tsx|py)$/i.test(path);
-}
-
 // A file-local result is independent of what its imports do. The call graph
 // consumes the snapshot separately and never invalidates structural trees.
 export class Session {
@@ -64,10 +60,10 @@ export class Session {
         selected = [];
       for (const {path, source} of files) {
         if (next.has(path)) throw new Error("Duplicate path: " + path);
-        if (snapshot && relevant(path)) snapshot.push({path, source});
+        const collect = calls && grammarLanguageForPath(path) === "python";
+        if (snapshot && (collect || isTypeScriptPath(path))) snapshot.push({path, source});
         const digest = createHash("sha256").update(source, "utf16le").digest("hex");
         const old = this.#cache.get(path);
-        const collect = calls && grammarLanguageForPath(path) === "python";
         if (old?.digest === digest && (!collect || old.row.facts)) next.set(path, old);
         else {
           next.set(path, {digest});

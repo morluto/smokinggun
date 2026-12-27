@@ -84,6 +84,26 @@ One [ESLint filter](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4c
 
 The complete serialized results matched after removing only report.timings. These are single runs on a shared Linux host, Node 24.24.0, each in a fresh process with the reference first. Filesystem caching and host load can affect timings. RSS includes the host and threads. The portable build used more peak memory in five of these six runs. At most two threads receive up to 8 MiB of source each, except a single larger file. This limits extra source copies. It does not cap tree or compiler memory.
 
+## TypeScript module and Kotlin script discovery
+
+[Measurements](source-coverage.json) compare the default runtime profile with the same checkouts at d9e0562. Each run used a fresh Node process pinned to two CPUs. Times and peak RSS are single observations, so they do not establish a speedup.
+
+| Checkout | Files analyzed before | Files analyzed after | New findings | New partial parses |
+| --- | ---: | ---: | ---: | ---: |
+| VS Code | 10,572 | 10,647 | 30 | 0 |
+| Ktor | 1,699 | 1,868 | 1 | 1 |
+| kotlinx.coroutines | 399 | 441 | 0 | 1 |
+| Vite | 1,253 | 1,256 | 0 | 0 |
+| Vitest | 614 | 615 | 0 | 0 |
+| ESLint | 454 | 454 | 0 | 0 |
+| Django | 933 | 933 | 0 | 0 |
+
+Use `scanRepository(root, {selection: parseScannerSelection(["structural"]), scope: entireScanRoot()})` after building each revision. Compare the full `policyFindings` array and partial-parse diagnostics after excluding the three added extensions. All 11,427 original findings and 246 original partial-parse diagnostics matched exactly. The digest covers `JSON.stringify` of the preserved findings in order. The two additional partial parses are Kotlin settings scripts.
+
+[VS Code](https://github.com/microsoft/vscode/blob/dc8a5bd88b01231e5f400c2d6e9b15b80ba60e62/extensions/copilot/script/setup/getEnv.mts#L80) searches environment keys for each input line. [Ktor](https://github.com/ktorio/ktor/blob/9e23fdd59899757c87b2c282f31adc4b849e7512/ktor-compiler-plugin/build.gradle.kts#L178-L182) searches classpath files for each library. Both are structural candidates. Actual runtime costs depend on input sizes and early exits.
+
+For a separate parity check, take regular files from `git ls-files -z '*.mts' '*.cts' '*.kts'` in the seven checkouts with tracked aliases, including Microsoft TypeScript. Hash `JSON.stringify` of the ordered array of `{path, source}` with UTF-8 source. Compare each native `Session.update` result and each structural entry from `scanBloodBatch` with `scanWithTreeSitter`. All 339 results matched, including three partial parses and 61 findings. This check includes auxiliary files excluded by the runtime profile.
+
 ## Swift file order
 
 The previous scanner returned one nested-loop finding on the first input and zero on the third, identical input. It reported the third parse as partial. The middle file is valid Swift with a raw string interpolation.
