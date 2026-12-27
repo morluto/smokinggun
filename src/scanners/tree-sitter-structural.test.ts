@@ -1,0 +1,82 @@
+import {expect, it} from "vitest";
+import {scanWithTreeSitter} from "./tree-sitter-structural.js";
+import {scanPythonSemantic} from "./python-semantic.js";
+import {scanTypeScriptSnapshotSynchronously} from "./typescript-semantic.js";
+
+it("counts repeated tests, updates and nested iterables but excludes setup in both TS passes", async () => {
+  const text = [
+    "for (const x of xs.sort()) {}",
+    "for (let x = xs.sort(); xs.includes(x); xs.sort()) {",
+    "  for (const y of ys.sort()) {}",
+    "}",
+  ].join("\n");
+  const path = "loop.ts";
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  expect(structural.findings.map((f) => [f.location.startLine, f.ruleId])).toEqual([
+    [2, "membership-in-loop"],
+    [2, "sort-in-loop"],
+    [3, "nested-or-callback-loop"],
+    [3, "sort-in-loop"],
+  ]);
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  expect(semantic.findings.map((f) => f.location.startLine)).toEqual([2, 2, 3]);
+});
+
+it("checks the invoked method and reports membership only at its own expression", async () => {
+  const result = await scanWithTreeSitter(
+    "loop.js",
+    [
+      "for (const x of xs) {",
+      "  map.get(x);",
+      "  sort.run();",
+      "  xs.filter(f)",
+      "    .join(',');",
+      "  const ok = ready &&",
+      "    (x in items);",
+      "}",
+    ].join("\n"),
+  );
+  expect(result.coverage.status).toBe("complete");
+  expect(result.findings.map((f) => [f.location.startLine, f.ruleId])).toEqual([
+    [4, "repeated-scan"],
+    [7, "membership-in-loop"],
+  ]);
+});
+
+it("recognizes negated Python membership and excludes loop setup and else", async () => {
+  const source = [
+    "ys = []",
+    "for x in sorted(xs):",
+    "    if x not in ys: pass",
+    "else:",
+    "    sorted(ys)",
+    "    print(x in ys)",
+    "while x not in ys: break",
+  ].join("\n");
+  for (const scan of [scanWithTreeSitter, scanPythonSemantic]) {
+    const result = await scan("loop.py", source);
+    expect(result.coverage.status).toBe("complete");
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([3, 7]);
+  }
+});
+
+it("finds scans in inline iteration callbacks without charging deferred functions or thisArg", async () => {
+  const text = [
+    "rows.map(/* project */ row => refs.find(ref => ref.id === row.id));",
+    "rows.forEach(function(row) { refs.includes(row); });",
+    "rows.map(row => index.has(row), () => refs.sort());",
+    "for (const row of rows) {",
+    "  function later() { refs.sort(); }",
+    "  const task = () => refs.includes(row);",
+    "  (() => refs.sort())();",
+    "}",
+  ].join("\n");
+  const path = "callbacks.ts";
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  for (const result of [structural, semantic]) {
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 7]);
+  }
+});

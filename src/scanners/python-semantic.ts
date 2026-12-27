@@ -1,3 +1,4 @@
+import {isLoopSetupOrExit, isMembershipOperator} from "./loop-context.js";
 import {inspectWithTreeSitter, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
 import {makeFinding} from "./structural-finding.js";
 import type {FindingV2, ProblemV1} from "../protocol/index.js";
@@ -32,42 +33,46 @@ export async function scanPythonSemantic(
           return;
         }
         const isLoop = node.type === "for_statement" || node.type === "while_statement";
-        const depth = loopDepth + (isLoop ? 1 : 0);
-        if (loopDepth > 0 && node.type === "comparison_operator" && hasInOperator(node)) {
-          const collection = membershipCollectionName(node);
-          const kind = collection === undefined ? "unknown" : resolveCollectionKind(collection, environment);
-          if (kind !== "indexed") {
-            const line = node.startPosition.row + 1;
-            const idKey = `${path}\0${line}\0${collection ?? "unknown"}`;
-            if (!seen.has(idKey)) {
-              seen.add(idKey);
-              findings.push({
-                ...makeFinding(
-                  path,
-                  line,
-                  "python-collection-membership-in-loop",
-                  "medium",
-                  kind === "unknown"
-                    ? "Python semantic analysis found membership inside a loop, but the collection type is unresolved."
-                    : `Python semantic analysis inferred a ${kind} membership collection inside a loop.`,
-                  "Confirm equality, mutation, and ordering semantics before replacing the collection with an indexed lookup.",
-                  [
-                    kind === "unknown" ? "collection type was unresolved" : `collection inferred as ${kind}`,
-                    "the loop and collection sizes were not measured",
-                  ],
-                ),
-                scanner: pythonSemanticScannerId,
-                scannerVersion: pythonSemanticScannerVersion,
-                confidence: kind === "unknown" ? "candidate" : "type-informed",
-                claimClass: "theoretical-estimate",
-              });
+        if (loopDepth > 0 && node.type === "comparison_operator") {
+          const children = node.children;
+          for (const [index, operator] of children.entries()) {
+            if (!isMembershipOperator(operator)) continue;
+            const target = children[index + 1];
+            const collection = target?.type === "identifier" ? target.text : undefined;
+            const kind = collection === undefined ? "unknown" : resolveCollectionKind(collection, environment);
+            if (kind !== "indexed") {
+              const line = node.startPosition.row + 1;
+              const idKey = `${line}\0${kind}`;
+              if (!seen.has(idKey)) {
+                seen.add(idKey);
+                findings.push({
+                  ...makeFinding(
+                    path,
+                    line,
+                    "python-collection-membership-in-loop",
+                    "medium",
+                    kind === "unknown"
+                      ? "Python semantic analysis found membership inside a loop, but the collection type is unresolved."
+                      : `Python semantic analysis inferred a ${kind} membership collection inside a loop.`,
+                    "Confirm equality, mutation, and ordering semantics before replacing the collection with an indexed lookup.",
+                    [
+                      kind === "unknown" ? "collection type was unresolved" : `collection inferred as ${kind}`,
+                      "the loop and collection sizes were not measured",
+                    ],
+                  ),
+                  scanner: pythonSemanticScannerId,
+                  scannerVersion: pythonSemanticScannerVersion,
+                  confidence: kind === "unknown" ? "candidate" : "type-informed",
+                  claimClass: "theoretical-estimate",
+                });
+              }
             }
           }
         }
         const createsScope = isLexicalScope(node.type);
         const nestedEnvironment = createsScope ? {parent: environment, values: new Map()} : environment;
-        for (const child of node.namedChildren) {
-          if (isAssignment(node.type)) continue;
+        for (const [index, child] of node.namedChildren.entries()) {
+          const depth = isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth;
           const childEnvironment = isFlowBlock(node.type, child.type)
             ? cloneEnvironment(nestedEnvironment)
             : nestedEnvironment;
@@ -158,15 +163,4 @@ function resolveCollectionKind(name: string, environment: FlowEnvironment): Coll
     if (kind !== undefined) return kind;
   }
   return "unknown";
-}
-
-function hasInOperator(node: import("web-tree-sitter").Node): boolean {
-  return node.children.some((child) => child.type === "in" || child.text === "in");
-}
-
-function membershipCollectionName(node: import("web-tree-sitter").Node): string | undefined {
-  const inIndex = node.children.findIndex((child) => child.type === "in" || child.text === "in");
-  if (inIndex < 0) return undefined;
-  const collection = node.children.slice(inIndex + 1).find((child) => child.isNamed);
-  return collection?.type === "identifier" ? collection.text : undefined;
 }

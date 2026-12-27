@@ -1,3 +1,4 @@
+import {iterationMethods} from "./loop-context.js";
 import {createHash} from "node:crypto";
 import {existsSync} from "node:fs";
 import {relative, resolve} from "node:path";
@@ -144,8 +145,14 @@ function scanPreparedTypeScript(
       )
         continue;
       const relativePath = portablePath(relative(absoluteRoot, sourceFile.fileName));
-      const visit = (node: ts.Node, loopDepth: number): void => {
+      const visit = (node: ts.Node, depth: number): void => {
+        const loopDepth = ts.isFunctionLike(node) ? functionDepth(node, depth) : depth;
         signal?.throwIfAborted();
+        const setup = ts.isForStatement(node)
+          ? node.initializer
+          : ts.isForOfStatement(node) || ts.isForInStatement(node)
+            ? node.expression
+            : undefined;
         const nextDepth = loopDepth + (isLoop(node) ? 1 : 0);
         if (loopDepth > 0 && ts.isCallExpression(node)) {
           const name = callName(node);
@@ -175,7 +182,7 @@ function scanPreparedTypeScript(
             );
           }
         }
-        ts.forEachChild(node, (child) => visit(child, nextDepth));
+        ts.forEachChild(node, (child) => visit(child, child === setup ? loopDepth : nextDepth));
       };
       visit(sourceFile, 0);
     }
@@ -274,16 +281,20 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
   };
 }
 
-const collectionOperationNames = new Set([
-  "find",
-  "findIndex",
-  "includes",
-  "indexOf",
-  "filter",
-  "map",
-  "reduce",
-  "sort",
-]);
+function functionDepth(node: ts.Node, depth: number): number {
+  let expression = node;
+  while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
+  const call = expression.parent;
+  if (!ts.isCallExpression(call)) return 0;
+  if (call.expression === expression) return depth;
+  return call.arguments[0] === expression &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    iterationMethods.has(call.expression.name.text)
+    ? depth + 1
+    : 0;
+}
+
+const collectionOperationNames = new Set([...iterationMethods, "includes", "indexOf"]);
 const collectionTypePattern = /(?:\[\]|Array<|ReadonlyArray<|Set<|Map<|string)/;
 
 function makeFinding(

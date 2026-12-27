@@ -99,7 +99,7 @@ function importPyperf(input: unknown, options: BenchmarkImportOptions): Benchmar
           `pyperf benchmark ${entry.name} contains a run with malformed measured values.`,
           "Regenerate the artifact so every values field is an array of finite numbers.",
         );
-      samples.push(...values.map((sample) => sample * 1000));
+      for (const sample of values) samples.push(sample * 1000);
     }
     const fallback = finiteNumber(entry.mean);
     const normalized = samples.length > 0 ? samples : fallback === undefined ? [] : [fallback * 1000];
@@ -263,7 +263,11 @@ function importJmh(input: unknown, options: BenchmarkImportOptions): BenchmarkRe
       metric === undefined ||
       typeof metric.scoreUnit !== "string"
     )
-      continue;
+      return problem(
+        "invalid-jmh",
+        `JMH record ${index} lacks a benchmark name or primary metric unit.`,
+        "Export complete JMH primary metrics.",
+      );
     const rawData: number[] = [];
     if (metric.rawData !== undefined) {
       const groups = arrayValue(metric.rawData);
@@ -281,7 +285,7 @@ function importJmh(input: unknown, options: BenchmarkImportOptions): BenchmarkRe
             `JMH benchmark ${entry.benchmark} contains a malformed raw-data group.`,
             "Regenerate the artifact so every rawData group is an array of finite numbers.",
           );
-        rawData.push(...values);
+        for (const sample of values) rawData.push(sample);
       }
     }
     const score = finiteNumber(metric.score);
@@ -289,34 +293,33 @@ function importJmh(input: unknown, options: BenchmarkImportOptions): BenchmarkRe
     const declaredMode = typeof entry.mode === "string" ? entry.mode : undefined;
     const throughputUnit = /^ops\/(s|sec|ms|us|µs|ns|min)$/i.test(unit);
     const mode = declaredMode ?? (throughputUnit ? "thrpt" : "unknown");
-    const values = rawData.length > 0 ? rawData : score === undefined ? [] : [score];
-    const normalized =
-      mode === "thrpt"
-        ? values.map((value) => convertThroughputToMilliseconds(value, unit))
-        : values.map((value) => convertToMilliseconds(value, unit));
-    if (normalized.some((value) => value === undefined))
-      return problem(
-        "unsupported-jmh-time-unit",
-        `JMH unit ${unit} cannot be normalized as milliseconds per operation.`,
-        "Use a supported time-per-operation unit or positive ops/s, ops/ms, ops/us, ops/ns, or ops/min throughput.",
-      );
-    const samplesMs = normalized.filter((value): value is number => value !== undefined);
-    if (samplesMs.length > 0)
-      records.push(
-        makeRecord(options, entry.benchmark, samplesMs, metric.scoreUnit, {
-          index,
-          mode,
-          ...(rawData.length === 0 ? {summaryOnly: true} : {}),
-        }),
-      );
+    const summaryOnly = rawData.length === 0;
+    if (summaryOnly) {
+      if (score === undefined)
+        return problem(
+          "invalid-jmh",
+          `JMH benchmark ${entry.benchmark} has no measurements.`,
+          "Provide a finite score or nonempty rawData.",
+        );
+      rawData.push(score);
+    }
+    const convert = mode === "thrpt" ? convertThroughputToMilliseconds : convertToMilliseconds;
+    const samplesMs: number[] = [];
+    for (const sample of rawData) {
+      const normalized = convert(sample, unit);
+      if (normalized === undefined)
+        return problem(
+          "unsupported-jmh-time-unit",
+          `JMH unit ${unit} cannot be normalized as milliseconds per operation.`,
+          "Use a supported time-per-operation unit or positive ops/s, ops/ms, ops/us, ops/ns, or ops/min throughput.",
+        );
+      samplesMs.push(normalized);
+    }
+    records.push(
+      makeRecord(options, entry.benchmark, samplesMs, unit, {index, mode, ...(summaryOnly ? {summaryOnly: true} : {})}),
+    );
   }
-  return records.length === 0
-    ? problem(
-        "invalid-jmh",
-        "No usable JMH primary metrics were found.",
-        "Each record needs benchmark, primaryMetric.scoreUnit, and score or rawData.",
-      )
-    : records;
+  return records;
 }
 
 function makeRecord(
