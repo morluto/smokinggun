@@ -4,20 +4,22 @@ import {grammarLanguageForPath} from "../dist/parsers/tree-sitter-runtime.js";
 import {combineCalls, partitionCalls} from "./call-groups.mjs";
 import {Pool} from "./engine.mjs";
 
-async function updateCalls(snapshot, cache, previous, worker, stats, signal) {
-  const {groups, skippedOversize} = partitionCalls(snapshot, cache);
-  const next = new Map(),
-    pending = [];
+async function updateCalls(snapshot, cache, previous, unchanged, worker, stats, signal) {
   stats.graphFiles = 0;
   stats.graphBytes = 0;
   stats.graphTransfers = 0;
+  // Graph ordering depends on sorted paths, never on the input array order.
+  if (unchanged && previous) return previous;
+  const {groups, skippedOversize} = partitionCalls(snapshot, cache);
+  const next = new Map(),
+    pending = [];
   for (const group of groups) {
     const {files, python} = group;
     const key = files[0].path;
     // Cache entries are unique per path and replaced on text or fact changes.
     // The host only retains those entries and the rendered group result.
     const entries = files.map((f) => cache.get(f.path));
-    const old = previous?.get(key);
+    const old = previous?.groups.get(key);
     if (old && old.entries.length === entries.length && entries.every((entry, i) => entry === old.entries[i])) {
       next.set(key, old);
       continue;
@@ -44,13 +46,13 @@ export class Session {
   #pool = new Pool();
   #calls = new CallWorker();
   #active;
-  #groups;
+  #analysis;
   close() {
     this.#active?.abort();
     this.#pool.close();
     this.#calls.close();
     this.#cache.clear();
-    this.#groups = undefined;
+    this.#analysis = undefined;
   }
   async update(files, {workers = 4, signal, calls = false} = {}) {
     if (this.#active) throw new Error("Concurrent session updates are not supported");
@@ -76,7 +78,17 @@ export class Session {
       }
       const {output, stats} = await this.#pool.run(selected, workers, signal);
       selected.forEach(({path}, i) => (next.get(path).row = output[i]));
-      const analysis = calls ? await updateCalls(snapshot, next, this.#groups, this.#calls, stats, signal) : undefined;
+      const analysis = calls
+        ? await updateCalls(
+            snapshot,
+            next,
+            this.#analysis,
+            selected.length === 0 && next.size === this.#cache.size,
+            this.#calls,
+            stats,
+            signal,
+          )
+        : undefined;
       signal.throwIfAborted();
       const results = [],
         python = new Map();
@@ -86,8 +98,8 @@ export class Session {
         if (entry.python) python.set(path, entry.python);
       }
       this.#cache = next;
-      this.#groups = analysis?.groups;
-      if (!this.#groups?.size) this.#calls.close();
+      this.#analysis = analysis;
+      if (!this.#analysis?.groups.size) this.#calls.close();
       return {results, python, stats, rescanned: selected.map((f) => f.path), ...structuredClone(analysis?.output)};
     } finally {
       this.#active = undefined;

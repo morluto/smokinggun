@@ -1,3 +1,22 @@
+# Reusing independent Python call graphs
+
+[Samples and digests](python-components.json) compare the [previous session](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4) with component reuse on shared Linux, Node 24.24.0. Each pair used the same captured source contents. Three fresh processes per build each ran an initial graph, two unchanged updates and eight edits. The candidate ran second, first, then second. Each edit toggled one synthetic call between sorted and tuple in memory. The target projects were never executed. Values below are medians across 24 edits per row, with the previous build first.
+
+| Edited path | Files relinked | Files sent with source | Update time in ms |
+| --- | ---: | ---: | ---: |
+| django/apps/config.py | 911 → 1 | 1 → 1 | 34 → 27.5 |
+| django/utils/functional.py | 911 → 280 | 1 → 1 | 34 → 32.5 |
+| pandas/core/frame.py | 390 → 236 | 81 → 33 | 109.5 → 103 |
+
+Each edit parsed one file on both builds. All 99 paired result digests matched, including structural results, Python membership, ordered hotspots and call coverage. The first graph still visits every file. Median initial graph times changed from 1,324 to 1,210 ms, 1,141 to 1,312 ms and 892 to 926 ms in table order. Timing varies with load. These samples demonstrate a reduction in relinking work with mixed startup costs. Host peak RSS is cumulative and excludes native child processes.
+
+Build both revisions with native workers, check out the target revisions in the sample file, and run each pair with the matching target root and edited path. Repeat with fresh processes in the recorded order. Each array follows the phase order. Timing and peak RSS have one array per run. The remaining fields were identical across the three passes of each build.
+
+```sh
+node "$baseline/engine/benchmark-reuse.mjs" "$root" "$path" 8 2 > "$scratch/baseline.json"
+CALL_EXPECTED="$scratch/baseline.json" node engine/benchmark-reuse.mjs "$root" "$path" 8 2
+```
+
 # Loading only the grammars in the snapshot
 
 [Measurements, revisions and digests](worker-memory.json) compare the [first per-language build](https://github.com/morluto/smokinggun/commit/79308260d6c40b51f32ddebb32f6715624c16e47) against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.

@@ -793,3 +793,42 @@ test("snapshot library signatures preserve variable-length scans and skip bounde
     ["dynamic", "typed", "stringSearch", "check", "dynamic"],
   );
 });
+
+test("Python graph reuse follows component splits, new exports and ambiguous packages in snapshot order", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const callee = {path: "z.py", source: "class lookup: pass"};
+  const caller = {path: "a.py", source: "# 🐍\nfrom z import lookup as go\nfor item in rows: go(item)"};
+  const middle = {path: "m.py", source: "def f(): return sorted(xs)\nfor row in rows: f()"};
+  const files = [callee, middle, caller];
+  async function check(count, paths, transfers = 1) {
+    const result = await session.update(files, {calls: true});
+    const cold = new Session();
+    try {
+      const fresh = await cold.update([...files].reverse(), {calls: true});
+      assert.deepEqual(result.hotspots, fresh.hotspots);
+      assert.deepEqual(result.callCoverage, fresh.callCoverage);
+    } finally {
+      cold.close();
+    }
+    assert.deepEqual(
+      result.hotspots.map((h) => h.call.path),
+      paths,
+    );
+    assert.equal(result.stats.graphFiles, count);
+    assert.equal(result.stats.graphTransfers, transfers);
+  }
+  await check(3, ["m.py"], 3);
+  callee.source += "\n# class only";
+  await check(1, ["m.py"]);
+  callee.source = "def lookup(x): return sorted(xs)\nfor item in rows: lookup(item)";
+  await check(2, ["a.py", "m.py", "z.py"]);
+  middle.source += "\n# unrelated";
+  await check(1, ["a.py", "m.py", "z.py"]);
+  files.push({path: "z/__init__.py", source: "# ambiguous even without a function"});
+  await check(3, ["m.py", "z.py"]);
+  files.pop();
+  await check(2, ["a.py", "m.py", "z.py"], 0);
+  callee.source = "def lookup(";
+  await check(2, ["m.py"]);
+});

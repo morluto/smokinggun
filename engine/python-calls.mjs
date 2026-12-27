@@ -1,5 +1,17 @@
 import {posix} from "node:path";
 
+// Both the partitioner and resolver must consider the same candidate paths.
+export function pythonImport(path, text) {
+  const match = /^from\s+([\w.]+)\s+import\s+(\w+)(?:\s+as\s+(\w+))?$/.exec(text);
+  if (!match) return;
+  const [, spec, name, alias] = match;
+  const dots = spec.match(/^\.*/)[0].length;
+  // Resolve parent packages without retaining a trailing slash on bare imports.
+  const base = dots ? posix.dirname(path) : "";
+  const target = posix.join(base, "../".repeat(Math.max(0, dots - 1)), spec.slice(dots).replaceAll(".", "/") || ".");
+  return {file: target + ".py", pkg: posix.join(target, "__init__.py"), name, local: alias ?? name};
+}
+
 // A binding is usable only if the whole scope contains one supported definition.
 // Inspect all bindings before following calls, including later assignments.
 function bind(scope, name, value) {
@@ -90,18 +102,9 @@ function collect(path, source, facts, witness) {
       block(scope, text());
       frame.skip = true;
     } else if (kind === "import_from_statement" || kind === "import_statement") {
-      const match = /^from\s+([\w.]+)\s+import\s+(\w+)(?:\s+as\s+(\w+))?$/.exec(text());
-      if (match && depth === 1) {
-        const [, spec, name, alias] = match;
-        const dots = spec.match(/^\.*/)[0].length;
-        // Resolve parent packages without retaining a trailing slash on bare imports.
-        const base = dots ? posix.dirname(path) : "";
-        const target = posix.join(
-          base,
-          "../".repeat(Math.max(0, dots - 1)),
-          spec.slice(dots).replaceAll(".", "/") || ".",
-        );
-        bind(scope, alias ?? name, {target, name});
+      const binding = depth === 1 && pythonImport(path, text());
+      if (binding) {
+        bind(scope, binding.local, binding);
       } else if (text().includes("*")) scope.opaque = true;
       else block(scope, text());
       frame.skip = true;
@@ -205,9 +208,9 @@ export function pythonCalls(files, {record, witness, callCoverage}) {
         continue;
       }
       let target = module.names.get(name);
-      if (target?.target) {
-        const file = modules.get(target.target + ".py"),
-          pkg = modules.get(posix.join(target.target, "__init__.py"));
+      if (target?.file) {
+        const file = modules.get(target.file),
+          pkg = modules.get(target.pkg);
         const imported = file && pkg ? undefined : (file ?? pkg);
         target = imported && !imported.opaque ? imported.names.get(target.name) : undefined;
       }
