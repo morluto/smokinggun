@@ -464,7 +464,12 @@ try {
   )
     throw new Error("strict incomplete machine stream contract failed");
 
-  const selectedScanner = await run([
+  // The evaluated entry can get its input type from either source. Node
+  // excludes environment options from process.execArgv.
+  const args = [
+    "--expose-gc",
+    "--eval",
+    `import "./${entry}";`,
     entry,
     "scan",
     "fixtures/corpus/typescript",
@@ -473,17 +478,22 @@ try {
     "--format",
     "json",
     "--strict",
-  ]);
-  const selectedValue = JSON.parse(selectedScanner.stdout);
-  if (
-    selectedScanner.code !== 3 ||
-    !selectedValue.coverage.some(
-      (coverage) => coverage.scanner === "smokinggun.typescript-semantic" && coverage.parseStatus === "partial",
-    ) ||
-    selectedValue.coverage.some((coverage) => coverage.scanner === "smokinggun.structural") ||
-    selectedScanner.stderr.length !== 0
-  )
-    throw new Error("explicit scanner selection coverage contract failed");
+  ];
+  for (const selectedScanner of [
+    await run(["--input-type=module", ...args]),
+    await run(args, {NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --input-type=module`}),
+  ]) {
+    const selectedValue = JSON.parse(selectedScanner.stdout);
+    if (
+      selectedScanner.code !== 3 ||
+      !selectedValue.coverage.some(
+        (coverage) => coverage.scanner === "smokinggun.typescript-semantic" && coverage.parseStatus === "partial",
+      ) ||
+      selectedValue.coverage.some((coverage) => coverage.scanner === "smokinggun.structural") ||
+      selectedScanner.stderr.length !== 0
+    )
+      throw new Error("explicit scanner selection coverage contract failed");
+  }
 
   const canonicalPython = await run([
     entry,

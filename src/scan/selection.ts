@@ -1,12 +1,8 @@
+import {isSupportedExtension, sourceLanguageForExtension, supportedLanguages} from "../source-languages.js";
 import {extname, win32} from "node:path";
 import type {ProblemV1} from "../protocol/index.js";
 import {pythonSemanticScannerId, pythonSemanticScannerVersion} from "../scanners/python-semantic.js";
-import {
-  isSupportedExtension,
-  scannerId,
-  scannerVersion,
-  sourceLanguageForExtension,
-} from "../scanners/structural-finding.js";
+import {scannerId, scannerVersion} from "../scanners/structural-finding.js";
 import {semanticScannerId, semanticScannerVersion} from "../scanners/typescript-semantic.js";
 
 export type BuiltInScanBackend = "structural" | "typescript-semantic" | "python-semantic";
@@ -61,22 +57,6 @@ const scannerDefinitions: ReadonlyArray<ScannerDefinition> = [
     aliases: ["tree-sitter"],
   },
 ];
-
-const supportedLanguages = new Set([
-  "c",
-  "cpp",
-  "csharp",
-  "go",
-  "java",
-  "javascript",
-  "kotlin",
-  "php",
-  "python",
-  "ruby",
-  "rust",
-  "swift",
-  "typescript",
-]);
 
 export type ScannerSelection =
   | {readonly _tag: "AutomaticScannerSelection"}

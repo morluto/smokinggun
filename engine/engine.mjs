@@ -2,7 +2,7 @@ import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {join, posix} from "node:path";
 import {fileURLToPath} from "node:url";
-import {grammarLanguageForPath} from "../dist/parsers/tree-sitter-runtime.js";
+import {grammarLanguageForPath} from "../dist/source-languages.js";
 import {structuralFinding} from "../dist/scanners/structural-finding.js";
 import {once} from "node:events";
 import {pythonMembershipFinding, pythonResult} from "../dist/scanners/python-semantic.js";

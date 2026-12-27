@@ -1,9 +1,15 @@
+import {
+  isSupportedExtension,
+  sourceLanguageForExtension,
+  extensionOf,
+  grammarLanguageForPath,
+  isTypeScriptPath,
+} from "../source-languages.js";
 import {lstat, readdir, stat} from "node:fs/promises";
 import {relative, resolve} from "node:path";
 import {execa} from "execa";
 import {type CoverageRecordV1, type FindingV2, type ProblemV1, type ScanReportV2} from "../protocol/index.js";
 import {scanBloodBatch} from "./blood.js";
-import {grammarLanguageForPath} from "../parsers/tree-sitter-runtime.js";
 import type {TreeStructuralResult} from "../scanners/tree-sitter-structural.js";
 import {
   scanPythonSemantic,
@@ -11,12 +17,7 @@ import {
   pythonSemanticScannerId,
   pythonSemanticScannerVersion,
 } from "../scanners/python-semantic.js";
-import {
-  isSupportedExtension,
-  scannerId,
-  scannerVersion,
-  sourceLanguageForExtension,
-} from "../scanners/structural-finding.js";
+import {scannerId, scannerVersion} from "../scanners/structural-finding.js";
 import {scanTypeScriptSnapshot, semanticScannerId, semanticScannerVersion} from "../scanners/typescript-semantic.js";
 import {comparePortable, portablePath} from "../paths.js";
 import {buildRepositoryInventory} from "./inventory.js";
@@ -157,7 +158,7 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
   const runTypeScript = runsBuiltInScanner(options.selection, "typescript-semantic");
   const runPython = runsBuiltInScanner(options.selection, "python-semantic");
   const selectedTypeScriptFiles = runTypeScript ? files.filter(isTypeScriptPath) : [];
-  const selectedPythonFiles = runPython ? files.filter((file) => extensionOf(file).toLowerCase() === ".py") : [];
+  const selectedPythonFiles = runPython ? files.filter((file) => extensionOf(file) === ".py") : [];
   const findings: FindingV2[] = [];
   const skippedFiles: string[] = [];
   let analyzed = 0;
@@ -193,7 +194,7 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
   const batchFiles = runStructural
     ? sourceSnapshot.capturedFiles
     : runPython
-      ? sourceSnapshot.capturedFiles.filter((f) => extensionOf(f.path).toLowerCase() === ".py")
+      ? sourceSnapshot.capturedFiles.filter((f) => extensionOf(f.path) === ".py")
       : [];
   const batch =
     runStructural || runPython
@@ -220,7 +221,7 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
         }
       }
       if (runTypeScript && isTypeScriptPath(file)) typeScriptSemanticSkipped.push(reportPath);
-      if (runPython && extensionOf(file).toLowerCase() === ".py") pythonSemanticSkipped.push(reportPath);
+      if (runPython && extensionOf(file) === ".py") pythonSemanticSkipped.push(reportPath);
       continue;
     }
     analyzed += 1;
@@ -590,13 +591,8 @@ async function collectFiles(
   };
 }
 
-function extensionOf(path: string): string {
-  const index = path.lastIndexOf(".");
-  return index < 0 ? "" : path.slice(index);
-}
-
 function sourceLanguage(path: string): string {
-  const extension = extensionOf(path).toLowerCase();
+  const extension = extensionOf(path);
   return sourceLanguageForExtension(extension) ?? extension.slice(1);
 }
 
@@ -830,9 +826,4 @@ function scannerDisagreements(findings: ReadonlyArray<FindingV2>): ReadonlyArray
         recovery: "Inspect each scanner's provenance; duplicate evidence is not independent confirmation.",
       };
     });
-}
-
-function isTypeScriptPath(path: string): boolean {
-  const extension = extensionOf(path).toLowerCase();
-  return [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"].includes(extension);
 }

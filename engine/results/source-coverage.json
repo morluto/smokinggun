@@ -1,0 +1,384 @@
+{
+  "base": "d9e05625341507c8dae6b0e39a48ed91f82bc1d4",
+  "node": "24.24.0",
+  "os": "Linux x64",
+  "cpus": 2,
+  "profile": "runtime",
+  "scanner": "structural",
+  "runs": [
+    {
+      "name": "ktorio/ktor",
+      "rev": "9e23fdd59899757c87b2c282f31adc4b849e7512",
+      "before": {
+        "ms": 4117,
+        "rssKiB": 688268,
+        "discovered": 1699,
+        "analyzed": 1699,
+        "partial": 175,
+        "findings": 50
+      },
+      "after": {
+        "ms": 3421,
+        "rssKiB": 693120,
+        "discovered": 1868,
+        "analyzed": 1868,
+        "partial": 176,
+        "findings": 51
+      },
+      "preservedFindingsSha256": "f7985c6fd1ee6e33a7830c2d06997ec3926fe5a721b7972083e62a42c868c68a",
+      "added": [
+        [
+          "ktor-compiler-plugin/build.gradle.kts",
+          179,
+          "membership-in-loop"
+        ]
+      ],
+      "newPartial": [
+        "settings.gradle.kts"
+      ],
+      "trackedAliases": {
+        "files": 170,
+        "findings": 1,
+        "partial": [
+          "settings.gradle.kts"
+        ],
+        "sourceSha256": "176bde2de0363bd189bb8fa8a758bf1985636b82c692ad278e455b76073dabd3"
+      }
+    },
+    {
+      "name": "Kotlin/kotlinx.coroutines",
+      "rev": "c4b492a719ab8e944c183cb7f00d8ba494fc2715",
+      "before": {
+        "ms": 1926,
+        "rssKiB": 618312,
+        "discovered": 399,
+        "analyzed": 399,
+        "partial": 30,
+        "findings": 23
+      },
+      "after": {
+        "ms": 2122,
+        "rssKiB": 603704,
+        "discovered": 441,
+        "analyzed": 441,
+        "partial": 31,
+        "findings": 23
+      },
+      "preservedFindingsSha256": "62a07716e4508f27eb4a54d54e2a457314adfe6679579cf760d930f68cb2676a",
+      "added": [],
+      "newPartial": [
+        "settings.gradle.kts"
+      ],
+      "trackedAliases": {
+        "files": 42,
+        "findings": 0,
+        "partial": [
+          "settings.gradle.kts"
+        ],
+        "sourceSha256": "de5f99f7a19957b17404919a7e27c1ef2461e7d76923ec1881191fda7784ab68"
+      }
+    },
+    {
+      "name": "vitest-dev/vitest",
+      "rev": "6dcac14e55bd7143081a03f0d3fedf1c67d515e3",
+      "before": {
+        "ms": 2457,
+        "rssKiB": 192920,
+        "discovered": 614,
+        "analyzed": 614,
+        "partial": 7,
+        "findings": 475
+      },
+      "after": {
+        "ms": 1833,
+        "rssKiB": 204804,
+        "discovered": 615,
+        "analyzed": 615,
+        "partial": 7,
+        "findings": 475
+      },
+      "preservedFindingsSha256": "1d90d9ae69ba217e3bfca33f0da348b64b17e0965395c3d624d0e909155d54d7",
+      "added": [],
+      "newPartial": [],
+      "trackedAliases": {
+        "files": 6,
+        "findings": 0,
+        "partial": [],
+        "sourceSha256": "53fd0f0d90de84b2bc6c92657e38a22b85d9ef9af5c60e375e58ce3a92e00960"
+      }
+    },
+    {
+      "name": "vitejs/vite",
+      "rev": "744c1c3c6a98234674b51a081467c4c17e16337f",
+      "before": {
+        "ms": 2310,
+        "rssKiB": 212680,
+        "discovered": 1255,
+        "analyzed": 1253,
+        "partial": 9,
+        "findings": 272
+      },
+      "after": {
+        "ms": 1374,
+        "rssKiB": 212692,
+        "discovered": 1258,
+        "analyzed": 1256,
+        "partial": 9,
+        "findings": 272
+      },
+      "preservedFindingsSha256": "e7d19de58c6e66354c626f7b6f3b8d2f0edc4495da0e7069d61ecb2648836f73",
+      "added": [],
+      "newPartial": [],
+      "trackedAliases": {
+        "files": 6,
+        "findings": 0,
+        "partial": [],
+        "sourceSha256": "3800b210257fcb7a15a781663f22138e7a0a1ba6d6da054378d296c53e95eb5e"
+      }
+    },
+    {
+      "name": "eslint/eslint",
+      "rev": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "before": {
+        "ms": 1322,
+        "rssKiB": 197124,
+        "discovered": 454,
+        "analyzed": 454,
+        "partial": 0,
+        "findings": 212
+      },
+      "after": {
+        "ms": 1009,
+        "rssKiB": 219312,
+        "discovered": 454,
+        "analyzed": 454,
+        "partial": 0,
+        "findings": 212
+      },
+      "preservedFindingsSha256": "2236aef6ac6c8fc933312293d47f7b122955d206bc5061dc16b99ade1a29a215",
+      "added": [],
+      "newPartial": [],
+      "trackedAliases": {
+        "files": 14,
+        "findings": 3,
+        "partial": [],
+        "sourceSha256": "1372b2f7bf58c8b1be145199c71d6c3bdb1548fcb9ea50c16ba6606cc7f3be2b"
+      }
+    },
+    {
+      "name": "microsoft/vscode",
+      "rev": "dc8a5bd88b01231e5f400c2d6e9b15b80ba60e62",
+      "before": {
+        "ms": 30632,
+        "rssKiB": 614484,
+        "discovered": 10572,
+        "analyzed": 10572,
+        "partial": 24,
+        "findings": 9540
+      },
+      "after": {
+        "ms": 25288,
+        "rssKiB": 590364,
+        "discovered": 10647,
+        "analyzed": 10647,
+        "partial": 24,
+        "findings": 9570
+      },
+      "preservedFindingsSha256": "da4d179b56716dff91787b2bde9433e7dd6482b21d860e53f2497b1ab9728f0c",
+      "added": [
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-memory-smoke.mts",
+          344,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-memory-smoke.mts",
+          345,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-memory-smoke.mts",
+          407,
+          "membership-in-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-session-switch-smoke.mts",
+          226,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-session-switch-smoke.mts",
+          239,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-session-switch-smoke.mts",
+          387,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-session-switch-smoke.mts",
+          388,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/chat-session-switch-smoke.mts",
+          447,
+          "membership-in-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          318,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          322,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          430,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          432,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          433,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          434,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          435,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          436,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          437,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          438,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          647,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/auto-perf-optimize/scripts/workbench-css-performance.mts",
+          647,
+          "repeated-scan"
+        ],
+        [
+          ".github/skills/design-system/scripts/validate.mts",
+          143,
+          "membership-in-loop"
+        ],
+        [
+          ".github/skills/design-system/scripts/validate.mts",
+          152,
+          "membership-in-loop"
+        ],
+        [
+          ".github/skills/design-system/scripts/validate.mts",
+          208,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/design-system/scripts/validate.mts",
+          293,
+          "nested-or-callback-loop"
+        ],
+        [
+          ".github/skills/design-system/scripts/validate.mts",
+          318,
+          "nested-or-callback-loop"
+        ],
+        [
+          "extensions/copilot/.esbuild.mts",
+          298,
+          "nested-or-callback-loop"
+        ],
+        [
+          "extensions/copilot/script/setup/getEnv.mts",
+          80,
+          "repeated-scan"
+        ],
+        [
+          "extensions/html-language-features/esbuild.browser.mts",
+          54,
+          "nested-or-callback-loop"
+        ],
+        [
+          "extensions/markdown-language-features/scripts/updateMarkdownEditorPackageJson.mts",
+          87,
+          "repeated-scan"
+        ],
+        [
+          "extensions/typescript-language-features/esbuild.browser.mts",
+          56,
+          "nested-or-callback-loop"
+        ]
+      ],
+      "newPartial": [],
+      "trackedAliases": {
+        "files": 100,
+        "findings": 57,
+        "partial": [
+          "extensions/markdown-language-features/scripts/notebookLatex.browser.test.mts"
+        ],
+        "sourceSha256": "fa6f72cebf33048c4e1fb1d5524bf9448516e0203de06e6ed3bbb29c1f5cb451"
+      }
+    },
+    {
+      "name": "django/django",
+      "rev": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "before": {
+        "ms": 2384,
+        "rssKiB": 191720,
+        "discovered": 933,
+        "analyzed": 933,
+        "partial": 1,
+        "findings": 855
+      },
+      "after": {
+        "ms": 1854,
+        "rssKiB": 202468,
+        "discovered": 933,
+        "analyzed": 933,
+        "partial": 1,
+        "findings": 855
+      },
+      "preservedFindingsSha256": "c216a17ebc59b0d5092531b3c8a8fb906268d2c2a46c0503400311e102418398",
+      "added": [],
+      "newPartial": []
+    },
+    {
+      "name": "microsoft/TypeScript",
+      "rev": "c63de15a992d37f0d6cec03ac7631872838602cb",
+      "trackedAliases": {
+        "files": 1,
+        "findings": 0,
+        "partial": [],
+        "sourceSha256": "d1d5d7193c3f4c5dad1e30f82be7a79f66765429b087fc5e015aa0f612b1a425"
+      }
+    }
+  ]
+}

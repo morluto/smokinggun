@@ -70,6 +70,17 @@ test("a repeated call through an import and mutual recursion reaches a scan, the
   assert.deepEqual(next.hotspots, []);
 });
 
+test("explicit JS module specifiers resolve against TypeScript snapshots in both formats", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const files = ["m", "c"].flatMap((kind) => [
+    {path: `use.${kind}ts`, source: `import {lookup} from "./lib.${kind}js"; for (const x of xs) lookup(x);`},
+    {path: `lib.${kind}ts`, source: "export function lookup(x: number){return refs.includes(x)}"},
+  ]);
+  const {hotspots} = await session.update(files, {calls: true});
+  assert.deepEqual(hotspots.map((h) => h.chain[0].path).sort(), ["lib.cts", "lib.mts"]);
+});
+
 test("Python membership is evaluated before rebinding and scoped to flow blocks", async (t) => {
   const session = new Session();
   t.after(() => session.close());
