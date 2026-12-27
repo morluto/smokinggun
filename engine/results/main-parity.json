@@ -1,0 +1,35 @@
+{
+  "reference": "4890de42def6049bdb375e9c1897335b55360dfa",
+  "repositories": [
+    {
+      "repo": "eslint",
+      "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "snapshot": "4bb6cd220ada68237aea87be14ed83a8b3f47c8e15ee5ac1e0820c43ffe75999",
+      "files": 1490,
+      "pythonFiles": 0,
+      "findings": 362,
+      "partial": 8,
+      "mismatches": 0
+    },
+    {
+      "repo": "django",
+      "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "snapshot": "a4b11f4a43a54026513bd646d8dc8d5c7d68f1bbdb58766f7fb2b5bea2f56ead",
+      "files": 3054,
+      "pythonFiles": 2943,
+      "findings": 1360,
+      "partial": 3,
+      "mismatches": 0
+    },
+    {
+      "repo": "vscode",
+      "revision": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+      "snapshot": "626e153a38f4b9be9cfda492c46595e6d584d5bcc2e4603148822b87b9b720a1",
+      "files": 16419,
+      "pythonFiles": 9,
+      "findings": 17516,
+      "partial": 69,
+      "mismatches": 0
+    }
+  ]
+}

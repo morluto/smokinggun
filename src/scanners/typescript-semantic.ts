@@ -145,7 +145,7 @@ function scanPreparedTypeScript(
       )
         continue;
       const relativePath = portablePath(relative(absoluteRoot, sourceFile.fileName));
-      const visit = (node: ts.Node, depth: number): void => {
+      const visit = (node: ts.Node, depth: number, decoratorDepth = depth): void => {
         const loopDepth = ts.isFunctionLike(node) ? functionDepth(node, depth) : depth;
         signal?.throwIfAborted();
         const setup = ts.isForStatement(node)
@@ -155,9 +155,8 @@ function scanPreparedTypeScript(
             : undefined;
         const nextDepth = loopDepth + (isLoop(node) ? 1 : 0);
         if (loopDepth > 0 && ts.isCallExpression(node)) {
-          const name = callName(node);
+          const {name, receiver} = collectionCall(node);
           if (name !== undefined && collectionOperationNames.has(name)) {
-            const receiver = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression : undefined;
             const receiverType =
               receiver === undefined ? undefined : checker.typeToString(checker.getTypeAtLocation(receiver));
             const typed = receiverType !== undefined && collectionTypePattern.test(receiverType);
@@ -182,7 +181,14 @@ function scanPreparedTypeScript(
             );
           }
         }
-        ts.forEachChild(node, (child) => visit(child, child === setup ? loopDepth : nextDepth));
+        ts.forEachChild(node, (child) => {
+          if (ts.isDecorator(child)) visit(child, decoratorDepth);
+          else if (ts.isParameter(child)) visit(child, loopDepth, depth);
+          else if (ts.isComputedPropertyName(child)) visit(child, depth);
+          // Generator parameters run on invocation, but the body waits for next().
+          else if (ts.isFunctionExpression(node) && node.asteriskToken && child === node.body) visit(child, 0);
+          else visit(child, child === setup ? loopDepth : nextDepth);
+        });
       };
       visit(sourceFile, 0);
     }
@@ -281,10 +287,33 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
   };
 }
 
+function isWrapper(node: ts.Node) {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  );
+}
+
+function unwrap(expression: ts.Expression): ts.Expression {
+  while (isWrapper(expression)) expression = expression.expression;
+  return expression;
+}
+
 function functionDepth(node: ts.Node, depth: number): number {
   let expression = node;
-  while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
-  const call = expression.parent;
+  while (isWrapper(expression.parent)) expression = expression.parent;
+  const member = expression.parent;
+  if (
+    ts.isPropertyAccessExpression(member) &&
+    member.expression === expression &&
+    (member.name.text === "call" || member.name.text === "apply")
+  )
+    return ts.isCallExpression(member.parent) && member.parent.expression === member ? depth : 0;
+  if (ts.isNewExpression(member) && ts.isFunctionExpression(node) && member.expression === expression) return depth;
+  const call = member;
   if (!ts.isCallExpression(call)) return 0;
   if (call.expression === expression) return depth;
   return call.arguments[0] === expression &&
@@ -343,10 +372,17 @@ function makeFinding(
   };
 }
 
-function callName(node: ts.CallExpression): string | undefined {
-  if (ts.isPropertyAccessExpression(node.expression)) return node.expression.name.text;
-  if (ts.isIdentifier(node.expression)) return node.expression.text;
-  return undefined;
+function collectionCall(node: ts.CallExpression) {
+  const callee = unwrap(node.expression);
+  if (ts.isPropertyAccessExpression(callee)) {
+    const name = callee.name.text;
+    if (name === "call" || name === "apply") {
+      const target = unwrap(callee.expression);
+      if (ts.isPropertyAccessExpression(target)) return {name: target.name.text, receiver: node.arguments[0]};
+    }
+    return {name, receiver: callee.expression};
+  }
+  return {name: ts.isIdentifier(callee) ? callee.text : undefined, receiver: undefined};
 }
 
 function isLoop(node: ts.Node): boolean {

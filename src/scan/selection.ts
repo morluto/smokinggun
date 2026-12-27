@@ -1,4 +1,4 @@
-import {extname, isAbsolute} from "node:path";
+import {extname, win32} from "node:path";
 import type {ProblemV1} from "../protocol/index.js";
 import {pythonSemanticScannerId, pythonSemanticScannerVersion} from "../scanners/python-semantic.js";
 import {
@@ -150,10 +150,6 @@ export function parseScanScope(values: ReadonlyArray<string> | undefined): ScanS
         .filter(Boolean),
     ) ?? [];
   if (rawFilters.length === 0) return entireScanRoot();
-  if (rawFilters.includes(".")) {
-    if (rawFilters.length === 1) return entireScanRoot();
-    return invalidScope(". cannot be combined with other --only filters.");
-  }
   const filters: OnlyFilter[] = [];
   for (const value of rawFilters) {
     if (value.startsWith("language:")) {
@@ -162,15 +158,22 @@ export function parseScanScope(values: ReadonlyArray<string> | undefined): ScanS
       filters.push({_tag: "LanguageFilter", language});
       continue;
     }
-    if (value.startsWith(".")) {
+    // A dotted value with a path separator (`./src`, `.github/workflows`) is a path, not an extension.
+    if (/^\.[^/\\]+$/.test(value)) {
       const extension = value.toLowerCase();
       if (!isSupportedExtension(extension)) return invalidScope(`Unsupported extension filter: ${value}.`);
       filters.push({_tag: "ExtensionFilter", extension});
       continue;
     }
-    if (isAbsolute(value) || value.split(/[\\/]/).includes(".."))
+    const parts = value.split(/[\\/]/);
+    if (win32.isAbsolute(value) || parts.includes(".."))
       return invalidScope(`Path filters must stay within the scan root: ${value}.`);
-    filters.push({_tag: "PathFilter", path: value.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "")});
+    const path = parts.filter((part) => part !== "" && part !== ".").join("/");
+    if (!path) {
+      if (rawFilters.length === 1) return entireScanRoot();
+      return invalidScope(". cannot be combined with other --only filters.");
+    }
+    filters.push({_tag: "PathFilter", path});
   }
   return {_tag: "FilteredScanRoot", filters};
 }

@@ -1,14 +1,42 @@
+# Dispatch and integration checks
+
+[Raw parity results](main-parity.json) compare with a separately compiled [main at 4890de4](https://github.com/morluto/smokinggun/commit/4890de42def6049bdb375e9c1897335b55360dfa). All 20,963 ordered structural results and 2,952 Python semantic results matched. This includes 80 partial structural results. The oracle compares coverage, locations, identifiers and finding contents. The call graph is additional evidence and has no equivalent on main.
+
+The graph tests exhaust the 64 possible directed graphs on three labeled vertices without self edges, once in Python and once in TypeScript. They independently enumerate simple paths from vertex 0 to the sole operation in vertex 2 and compare reachability and minimum chain length. Separate fixtures cover multiple dispatch targets, cycles, imports, edits, parameter shadowing, deferred bodies, custom lookup, literal dictionary membership and partition cuts. These checks do not establish precision or recall for arbitrary source.
+
+## Cost of optional analysis
+
+[ESLint and Django samples](dispatch.json) use three pairs of fresh processes with alternating order. The command is node benchmark-calls.mjs from engine with the two checkout paths. Both modes run the structural and Python scanners with four workers. Wall time includes discovery, startup, IPC and writing JSON. Every report matches across both modes after removing timings. The sidecar also matches across repeats. Source digests identify the runtime profile, which excludes some files from the larger parity set. The benchmark ran in a shared container, so treat small timing differences cautiously.
+
+| Runtime profile     | Without calls | With calls | Candidate chains | With method edges | Unresolved sites |
+| ------------------- | ------------: | ---------: | ---------------: | ----------------: | ---------------: |
+| ESLint median       |       1.281 s |    4.172 s |              258 |                23 |            8,196 |
+| Django median       |       1.643 s |    2.381 s |              113 |                73 |           21,617 |
+| VS Code single pair |      16.658 s |   76.636 s |            5,186 |             1,033 |          663,210 |
+
+Django includes 106 Python chains. One templated JS file failed syntax analysis. The count of unresolved sites describes analyzed regions, excluding skipped scopes. Neither timing measures the cost of executing target code.
+
+[VS Code](vscode-dispatch.json) used one baseline followed by one call scan, each in a fresh process with four workers and a 1,536 MiB V8 old-space setting. Run node --max-old-space-size=1536 scan.mjs /path/to/vscode 4 --python, then add --calls. Reports were equal after removing timings. Both commands exited 3 for partial structural coverage. A preliminary unpartitioned graph process was killed after 147 seconds. The bounded graph used 17 JS/TS partitions. It found 63 chains containing a multiple-target edge. Cuts can hide import or override relationships. Neither the failure cause nor a speedup over the unpartitioned graph can be inferred from this pair.
+
+## Reviewing the witnesses
+
+- [ESLint indent.js](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/indent.js#L971) calls setDesiredOffsets inside iteration. The method calls findLastNotAfter at line 390. Its backward loop at line 158 stops at the first populated slot. Contiguous and sparse data have different costs.
+- [Django AdminSite](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/contrib/admin/sites.py#L68) initializes its registry as a dictionary. Treating all membership as a linear scan produced two misleading chains. Tracking the initializer removed both. The remaining [get_ordering_field example](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/contrib/admin/views/main.py#L396) reaches a string check only after failed field and attribute resolution.
+- [VS Code watcher registration](https://github.com/microsoft/vscode/blob/4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68/extensions/copilot/src/platform/workspaceChunkSearch/node/codeSearch/externalIngestIndex.ts#L968) calls addWatchersFolder. A path to URI formatting and indexOf runs through a catch block. This is a counterexample to interpreting a reachable sink as work performed on every iteration.
+
+---
+
 # Persistent worker evaluation
 
 Compared with [5305448](https://github.com/morluto/smokinggun/commit/53054484f83a86b209ef25cfdf80c2f36dad74de), on the same 3,054-file Django snapshot. The host, worker count (four) and captured strings were held fixed. Each sequence started with an initial scan and a no-op refresh. The first edit appended a sort inside a loop to django/apps/config.py. The next four changed one ASCII digit in its comment. Samples include hashing, worker time and returning copied results. They exclude filesystem discovery. The native session also returns Python semantic results. Source byte counts exclude protocol headers.
 
-| Metric | Earlier engine | Persistent engine |
-|---|---:|---:|
-| Files parsed per edit | 2,097 | 1 |
-| Median of five edits | 1,602.43 ms | 62.44 ms |
-| Source payload on first edit | 19,150,159 B | 11,506 B |
-| Source payload on subsequent edits | 19,150,159 B | 1 B |
-| Unchanged snapshot | 87.99 ms | 68.24 ms |
+| Metric                             | Earlier engine | Persistent engine |
+| ---------------------------------- | -------------: | ----------------: |
+| Files parsed per edit              |          2,097 |                 1 |
+| Median of five edits               |    1,602.43 ms |          62.44 ms |
+| Source payload on first edit       |   19,150,159 B |          11,506 B |
+| Source payload on subsequent edits |   19,150,159 B |               1 B |
+| Unchanged snapshot                 |       87.99 ms |          68.24 ms |
 
 The median improvement was 25.7× on this high fan-out edit. The first edit missed the bounded tree cache. Four subsequent edits reused a tree. Hashing and copying results still scale with the snapshot. These measurements do not include optional call analysis or imply a similar speedup for arbitrary repositories.
 
@@ -28,11 +56,11 @@ The baseline is [7e00882](https://github.com/morluto/smokinggun/commit/7e008828e
 
 One run per column on each checkout using the normal runtime profile and structural scanner selection. Time includes source capture, inventory, Git identity checks, reporting, and, for the first native pass, dependency discovery. A second native pass reuses the same in-memory session but still discovers, reads, hashes, and reports files. Every report field except timings matched, including coverage, diagnostics, and representative findings. The full untruncated policy results matched as well.
 
-| Checkout | Policy findings | Original | Native with index | Speedup | Native unchanged |
-|---|---:|---:|---:|---:|---:|
-| [ESLint](https://github.com/eslint/eslint/tree/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11) | 212 | 1.384 s | 0.516 s | 2.68× | 0.187 s |
-| [Django](https://github.com/django/django/tree/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5) | 855 | 2.248 s | 1.031 s | 2.18× | 0.861 s |
-| [VS Code](https://github.com/microsoft/vscode/tree/4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68) | 9,538 | 48.141 s | 23.344 s | 2.06× | 8.965 s |
+| Checkout                                                                                     | Policy findings | Original | Native with index | Speedup | Native unchanged |
+| -------------------------------------------------------------------------------------------- | --------------: | -------: | ----------------: | ------: | ---------------: |
+| [ESLint](https://github.com/eslint/eslint/tree/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11)     |             212 |  1.384 s |           0.516 s |   2.68× |          0.187 s |
+| [Django](https://github.com/django/django/tree/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5)     |             855 |  2.248 s |           1.031 s |   2.18× |          0.861 s |
+| [VS Code](https://github.com/microsoft/vscode/tree/4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68) |           9,538 | 48.141 s |          23.344 s |   2.06× |          8.965 s |
 
 The proposed 3× cold and 10× warm goals were missed on these repository scans. The comparison uses a fresh engine session with potentially warm filesystem caches. Time spent in the host limits the benefit from skipping all native work.
 
@@ -41,10 +69,10 @@ The proposed 3× cold and 10× warm goals were missed on these repository scans.
 Separate fresh-process runs over all supported files, without the incremental graph. The columns are peak sampled combined resident memory in MiB.
 
 | Checkout | Original | Native with four workers | Reduction |
-|---|---:|---:|---:|
-| ESLint | 276.3 | 174.9 | 36.7% |
-| Django | 251.0 | 187.3 | 25.4% |
-| VS Code | 3,667.5 | 1,407.6 | 61.6% |
+| -------- | -------: | -----------------------: | --------: |
+| ESLint   |    276.3 |                    174.9 |     36.7% |
+| Django   |    251.0 |                    187.3 |     25.4% |
+| VS Code  |  3,667.5 |                  1,407.6 |     61.6% |
 
 Only VS Code met the proposed 50% memory reduction. These measurements include the captured source strings and the native transport buffers. They do not measure long-lived session retention.
 
@@ -58,11 +86,11 @@ See [build and comparison instructions](../README.md). Raw JSON includes run ord
 
 Median wall time across three trials per mode. The single-worker comparison also includes native process startup and transfers. The original runs sequentially.
 
-| Checkout | Files | Findings | Partial | Original | One native | Four native | Four-worker gain |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| eslint | 1,490 | 362 | 8 | 4.691 s | 3.025 s | 0.958 s | 4.90× |
-| django | 3,054 | 1,360 | 3 | 6.313 s | 3.937 s | 1.699 s | 3.71× |
-| vscode | 16,419 | 17,514 | 69 | 94.281 s | 56.400 s | 20.364 s | 4.63× |
+| Checkout |  Files | Findings | Partial | Original | One native | Four native | Four-worker gain |
+| -------- | -----: | -------: | ------: | -------: | ---------: | ----------: | ---------------: |
+| eslint   |  1,490 |      362 |       8 |  4.691 s |    3.025 s |     0.958 s |            4.90× |
+| django   |  3,054 |    1,360 |       3 |  6.313 s |    3.937 s |     1.699 s |            3.71× |
+| vscode   | 16,419 |   17,514 |      69 | 94.281 s |   56.400 s |    20.364 s |            4.63× |
 
 All 20,963 files agreed on coverage and ordered findings, including 80 partial parses. Neither engine produced unavailable coverage. These are tests of agreement with the existing implementation. They do not establish that every reported hotspot is real.
 
@@ -70,11 +98,11 @@ All 20,963 files agreed on coverage and ordered findings, including 80 partial p
 
 One sample per case. The initial session builds the dependency index. The unchanged and edit runs include hashing and graph invalidation but exclude rediscovery and reading the snapshot.
 
-| Checkout | First index | Unchanged | Single edit | Files rescanned |
-|---|---:|---:|---:|---:|
-| eslint | 1,175.5 ms | 38.4 ms | 49.6 ms | 1 |
-| django | 1,896.5 ms | 65.6 ms | 1,356.1 ms | 2,097 |
-| vscode | 24,082.8 ms | 1,034.8 ms | 1,239.8 ms | 1 |
+| Checkout | First index |  Unchanged | Single edit | Files rescanned |
+| -------- | ----------: | ---------: | ----------: | --------------: |
+| eslint   |  1,175.5 ms |    38.4 ms |     49.6 ms |               1 |
+| django   |  1,896.5 ms |    65.6 ms |  1,356.1 ms |           2,097 |
+| vscode   | 24,082.8 ms | 1,034.8 ms |  1,239.8 ms |               1 |
 
 The edits introduce one sort inside a loop. Both a fresh native scan and the original detector on the edited file verified the incremental results. Django's apps/config.py edit invalidated 2,097 files. Dependency fan-out can consume most of the speedup. The current four structural rules are file-local, so a future implementation could reuse their local results while invalidating only cross-file summaries.
 

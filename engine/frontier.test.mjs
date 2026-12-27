@@ -171,3 +171,298 @@ test("shared Python and Python-only repository reports preserve diagnostics and 
     assert.deepEqual(actual, expected);
   }
 });
+
+test("native traversal follows current callback, generator and declaration evaluation rules", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  for (const [path, source] of [
+    [
+      "x.ts",
+      `rows.map((x=>refs.includes(x)) as Handler);
+ for(const x of rows){
+ (()=>refs.sort()).call(null);
+ (function*(y=refs.includes(x)){
+ refs.sort();
+ })();
+ class C {
+ @decorate(refs.sort())
+ method(@decorate(refs.includes(x)) x=refs.sort()) {}
+ [refs.sort().join()](){}
+ }
+ }`,
+    ],
+    [
+      "x.cs",
+      "class C { void M(){ foreach(var x in rows){ Enumerable.Contains<Item>(rows,x); Factory.Create<Sort>(); } } }",
+    ],
+  ]) {
+    const {results} = await session.update([{path, source}]);
+    assert.deepEqual(results[0], await scanWithTreeSitter(path, source));
+  }
+});
+
+test("method candidates exclude unknown keys and cheap implementations", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `class A { walk(){ return rows.includes(x) } }
+ class B { walk(){ return false } }
+ const obj = {find(){return false}, lookup(){return new A().walk()}};
+ function cheap(){return obj.find()}
+ declare const u: A|B, k: string;
+ while(active){
+ obj.lookup();
+ new A()["walk"]();
+ cheap();
+ u.walk();
+ obj[k]();
+ }`;
+  const {hotspots} = await session.update([{path: "x.ts", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => [h.call.line, h.chain.map((c) => c.name)]),
+    [
+      [7, ["lookup", "walk"]],
+      [8, ["walk"]],
+      [10, ["walk"]],
+    ],
+  );
+});
+
+test("Python calls use shared trees, respect shadowing, and invalidate on import removal", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const files = [
+    {
+      path: "pkg/a.py",
+      source: `from .b import walk as lookup
+def go(x): return lookup(x)
+def shadow(lookup):
+    for x in xs: lookup(x)
+for x in go(xs):
+    go(x)
+else: go(xs)
+`,
+    },
+    {path: "pkg/b.py", source: "def walk(x):\n    for y in refs: pass\n"},
+  ];
+  const first = await session.update(files, {calls: true});
+  assert.equal(first.stats.parses, 2);
+  assert.deepEqual(
+    first.hotspots.map((h) => [h.call.line, h.chain.map((c) => c.name)]),
+    [[6, ["go", "walk"]]],
+  );
+  assert.deepEqual((await session.update(files.slice(0, 1), {calls: true})).hotspots, []);
+});
+
+test("one large document survives small-file churn", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const file = {path: "big.js", source: "//" + "x".repeat(80000) + "\nlet x=0"};
+  const files = [file, ...Array.from({length: 25}, (_, i) => ({path: i + ".js", source: "let x=0"}))];
+  await session.update(files, {workers: 1});
+  file.source = file.source.slice(0, -1) + "1";
+  const {stats, results} = await session.update(files, {workers: 1});
+  assert.equal(stats.payloadBytes, 1);
+  assert.equal(stats.incremental, 1);
+  assert.deepEqual(results[0], await scanWithTreeSitter(file.path, file.source));
+});
+
+test("Python evidence distinguishes shadowing and deferred bodies from eager calls", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `def search(x): return x in rows
+def rebound():
+    for x in xs: search(x)
+    search = other
+def lazy():
+    for y in rows: yield y
+def work():
+    while not search(1): pass
+    for y in rows:
+        label = '😀'; result = search(y)
+        lazy()
+`;
+  const file = {path: "unicode.py", source};
+  await session.update([file]);
+  const {hotspots} = await session.update([file], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => [h.call.line, h.call.column, h.operation]),
+    [
+      [8, 15, "membership"],
+      [10, source.split("\n")[9].indexOf("search") + 1, "membership"],
+    ],
+  );
+  file.source += "\nsearch = other";
+  assert.deepEqual((await session.update([file], {calls: true})).hotspots, []);
+  file.source = "def broken(";
+  const {callCoverage} = await session.update([file], {calls: true});
+  assert.deepEqual(callCoverage.skippedSyntax, [file.path]);
+});
+
+test("dispatch tracks distinct implementations, including overrides, without matching by name", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  for (const [path, source] of [
+    [
+      "x.ts",
+      `class Base { lookup(x){return false} }
+ class Child extends Base { lookup(x){return rows.includes(x)} }
+ class Other { lookup(x){return rows.sort()} }
+ function run(obj: Base|Child){for(const x of xs) obj.lookup(x)}`,
+    ],
+    [
+      "x.py",
+      `class Base:
+    def lookup(self,x): return False
+    def run(self):
+        for x in xs: self.lookup(x)
+class Child(Base):
+    def lookup(self,x): return x in rows
+class Other:
+    def lookup(self,x): return sorted(rows)
+`,
+    ],
+  ]) {
+    const {hotspots, callCoverage} = await session.update([{path, source}], {calls: true});
+    assert.equal(hotspots.length, 1, path);
+    assert.equal(hotspots[0].chain[0].dispatch.candidates, 2);
+    assert.equal(hotspots[0].call.line, 4);
+    assert.equal(hotspots[0].sink.line, path.endsWith(".py") ? 6 : 2);
+    assert.equal(callCoverage.polymorphic, 1);
+  }
+});
+
+test("three-function graphs agree with exhaustive simple-path reachability in both languages", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const files = [],
+    expected = new Map();
+  // Every directed graph without self edges, including mutual recursion,
+  // with function 2 as the only sink. Enumerate paths independently of BFS.
+  for (let mask = 0; mask < 64; mask++) {
+    let bit = 0;
+    const nodes = [0, 1, 2];
+    const edges = nodes.map((i) => nodes.filter((j) => i !== j && mask & (1 << bit++)));
+    function shortest(i, seen = []) {
+      if (i === 2) return 1;
+      if (seen.includes(i)) return Infinity;
+      return 1 + Math.min(...edges[i].map((j) => shortest(j, [...seen, i])));
+    }
+    for (const lang of ["ts", "py"]) {
+      const path = mask + "." + lang;
+      const source = nodes.map((i) => {
+        const body = [
+          ...edges[i].map((j) => "f" + j + "()"),
+          i === 2 ? (lang === "py" ? "x in rows" : "rows.includes(x)") : "0",
+        ].join("; ");
+        return lang === "py" ? "def f" + i + "(): " + body : "function f" + i + "(){" + body + "}";
+      });
+      source.push(lang === "py" ? "for x in xs: f0()" : "for (const x of xs) f0(); export {};");
+      files.push({path, source: source.join("\n")});
+      if (shortest(0) !== Infinity) expected.set(path, shortest(0));
+    }
+  }
+  const {hotspots} = await session.update(files, {calls: true});
+  assert.equal(hotspots.length, expected.size);
+  assert.deepEqual(new Map(hotspots.map((h) => [h.call.path, h.chain.length])), expected);
+});
+
+test("base-typed dispatch includes visible overrides, respects narrowing and bounds fanout", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `class Base { walk(){return false} }
+ class Child extends Base { walk(){return rows.includes(1)} }
+ function run(x: Base){ while(active) x.walk(); }
+ while(active) new Base().walk();
+ function unknown(x:any){ while(active) x.walk(); }`;
+  const run = (source) => session.update([{path: "x.ts", source}], {calls: true});
+  const {hotspots} = await run(source);
+  assert.deepEqual(
+    hotspots.map((h) => h.call.line),
+    [3],
+  );
+  assert.equal(hotspots[0].chain[0].dispatch.candidates, 2);
+  assert.deepEqual(
+    (await run(source + Array.from({length: 16}, (_, i) => "class More" + i + " extends Base {}").join("\n"))).hotspots,
+    [],
+  );
+});
+
+test("instance writes, custom attribute access and nested bindings prevent speculative Python links", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `class A:
+    def walk(self): return sorted(rows)
+    def run(self):
+        self.walk = other
+        for x in xs: self.walk()
+class B:
+    def __getattribute__(self,n): return other
+    def walk(self): return sorted(rows)
+    def run(self):
+        for x in xs: self.walk()
+def walk(): return sorted(rows)
+def outer(walk):
+    def inner():
+        for x in xs: walk()
+`;
+  assert.deepEqual((await session.update([{path: "opaque.py", source}], {calls: true})).hotspots, []);
+});
+
+test("bounded TypeScript programs retain local chains and mark cut imports unresolved", async () => {
+  const {analyzeCalls} = await import("./calls.mjs");
+  const files = [
+    {path: "a.ts", source: 'import {walk} from "./b"; while(active)walk()'},
+    {path: "b.ts", source: "export function walk(){return rows.includes(1)};while(active)walk()"},
+  ];
+  const cache = new Map(files.map((f) => [f.path, {row: {}}]));
+  const whole = analyzeCalls(files, undefined, cache);
+  assert.equal(whole.hotspots.length, 2);
+  const split = analyzeCalls(files, undefined, cache, 72);
+  assert.equal(split.callCoverage.jsPartitions, 2);
+  assert.equal(split.callCoverage.unresolved, whole.callCoverage.unresolved + 1);
+  assert.deepEqual(
+    split.hotspots.map((h) => h.call.path),
+    ["b.ts"],
+  );
+});
+
+test("direct constructor bodies and borrowed calls agree with the structural reference", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "borrowed.ts",
+    source = `for (const row of rows) {
+ new (function(){ refs.sort() })();
+ new Task(function(){ refs.sort() });
+ Array.prototype.includes.call(items,row);
+ (Array.prototype.sort as Sorter).apply(items,[]);
+ sort.run.call(items);
+ }`;
+  const expected = await scanWithTreeSitter(path, source);
+  assert.deepEqual(
+    expected.findings.map((f) => f.location.startLine),
+    [2, 4, 5],
+  );
+  assert.deepEqual((await session.update([{path, source}])).results, [expected]);
+});
+
+test("Django-style dictionary lookup is not evidence of a linear traversal", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `class Registry:
+    def __init__(self):
+        self.registry = {}
+    def contains(self, item):
+        return item in self.registry
+    def run(self):
+        for item in items: self.contains(item)
+def local(x):
+    keys = {1, 2}
+    return x in keys
+for x in xs: local(x)
+`;
+  const run = (source) => session.update([{path: "lookup.py", source}], {calls: true});
+  assert.deepEqual((await run(source)).hotspots, []);
+  const changed = await run(source.replace("{}", "[]").replace("{1, 2}", "unknown"));
+  assert.equal(changed.hotspots.length, 2);
+  assert(changed.hotspots.every((h) => h.cost.includes("lookup")));
+});

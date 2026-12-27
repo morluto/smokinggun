@@ -82,17 +82,15 @@ export function prepareSnapshotTypeScriptAnalysis(
     target: ts.ScriptTarget.ES2022,
     types: [],
   };
+  const directories = snapshotDirectories(canonicalSourcePaths);
   const baseHost = ts.createCompilerHost(options, true);
   const host: ts.CompilerHost = {
     ...baseHost,
-    directoryExists: (directory) => {
-      const prefix = `${canonicalPath(resolve(directory))}${sep}`;
-      return canonicalSourcePaths.some((path) => path.startsWith(prefix));
-    },
+    directoryExists: (directory) => directories.has(canonicalPath(resolve(directory))),
     fileExists: (path) => sourceTexts.has(canonicalPath(resolve(path))),
     getCurrentDirectory: () => absoluteRoot,
     getDefaultLibFileName: () => resolve(absoluteRoot, ".smokinggun-no-lib.d.ts"),
-    getDirectories: (directory) => snapshotDirectories(directory, canonicalSourcePaths),
+    getDirectories: (directory) => [...(directories.get(canonicalPath(resolve(directory))) ?? [])],
     getSourceFile: (path, languageVersion) => {
       const absolutePath = canonicalPath(resolve(path));
       const text = sourceTexts.get(absolutePath);
@@ -262,18 +260,22 @@ function canonicalPath(path: string): string {
   return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
 }
 
-function snapshotDirectories(directory: string, sourcePaths: ReadonlyArray<string>): string[] {
-  const absoluteDirectory = canonicalPath(resolve(directory));
-  const prefix = `${absoluteDirectory}${sep}`;
-  return [
-    ...new Set(
-      sourcePaths.flatMap((path) => {
-        if (!path.startsWith(prefix)) return [];
-        const child = path.slice(prefix.length).split(sep)[0];
-        return child === undefined || !path.slice(prefix.length).includes(sep) ? [] : [child];
-      }),
-    ),
-  ];
+// Module resolution probes many absent directories. Index the same canonical
+// prefixes and immediate children once, preserving first-seen order.
+function snapshotDirectories(paths: ReadonlyArray<string>): Map<string, Set<string>> {
+  const directories = new Map<string, Set<string>>();
+  for (const path of paths) {
+    let parent: Set<string> | undefined;
+    let start = 0;
+    for (let end = path.indexOf(sep); end !== -1; end = path.indexOf(sep, start)) {
+      parent?.add(path.slice(start, end));
+      const prefix = path.slice(0, end);
+      parent = directories.get(prefix);
+      if (!parent) directories.set(prefix, (parent = new Set()));
+      start = end + 1;
+    }
+  }
+  return directories;
 }
 
 function isDeclarationName(node: ts.Identifier): boolean {

@@ -70,6 +70,11 @@ it("finds scans in inline iteration callbacks without charging deferred function
     "  function later() { refs.sort(); }",
     "  const task = () => refs.includes(row);",
     "  (() => refs.sort())();",
+    "  (function () { refs.sort(); }).call(this);",
+    "  (() => refs.sort()).apply(null, []);",
+    "  const bound = (() => refs.sort()).bind(null);",
+    "  class C { [refs.sort().join()]() { refs.sort(); } }",
+    "  const obj = { [refs.sort().join()]() { refs.sort(); } };",
     "}",
   ].join("\n");
   const path = "callbacks.ts";
@@ -77,6 +82,99 @@ it("finds scans in inline iteration callbacks without charging deferred function
   expect(structural.coverage.status).toBe("complete");
   const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
   for (const result of [structural, semantic]) {
-    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 7]);
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 7, 8, 9, 11, 12]);
   }
+});
+
+it("looks through type-only wrappers on callbacks and immediate invocations", async () => {
+  const text = [
+    "rows.map((row => refs.includes(row)) as Handler);",
+    "rows.filter((row => refs.includes(row)) satisfies Handler);",
+    "rows.map((row => refs.includes(row))!);",
+    "rows.map(<Handler>(row => refs.includes(row)));",
+    "for (const row of rows) {",
+    "  ((() => refs.sort()) as Task)();",
+    "  const later = (() => refs.sort()) as Task;",
+    "  (function* (x = refs.includes(row)) {",
+    "    refs.sort();",
+    "  })();",
+    "}",
+  ].join("\n");
+  const path = "wrapped.ts";
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  for (const result of [structural, semantic]) {
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([1, 2, 3, 4, 6, 8]);
+  }
+});
+
+it("uses the C# generic method name and ignores type argument names", async () => {
+  const result = await scanWithTreeSitter(
+    "test.cs",
+    [
+      "class C { void M() { foreach (var row in rows) {",
+      "  Enumerable.Contains<Item>(items, row);",
+      "  Factory.Create<Sort>();",
+      "} } }",
+    ].join("\n"),
+  );
+  expect(result.coverage.status).toBe("complete");
+  expect(result.findings.map((f) => [f.location.startLine, f.ruleId])).toEqual([[2, "membership-in-loop"]]);
+});
+
+it("evaluates method and parameter decorators when the class is defined", async () => {
+  const path = "decorators.ts";
+  const text = [
+    "for (const row of rows) { class C {",
+    "  @decorate(refs.sort())",
+    "  method(@decorate(refs.includes(row)) x = refs.sort()) {",
+    "    refs.sort();",
+    "  }",
+    "} }",
+  ].join("\n");
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  for (const result of [structural, semantic]) {
+    expect(result.findings.map((f) => f.location.startLine)).toEqual([2, 3]);
+  }
+});
+
+it("distinguishes direct constructors and borrowed methods from deferred arguments and receiver names", async () => {
+  const path = "forwarded.ts";
+  const text = [
+    "for (const row of rows) {",
+    "  new (function () { refs.sort(); })();",
+    "  new Task(function () { refs.sort(); });",
+    "  Array.prototype.includes.call(items, row);",
+    "  Array.prototype.sort.apply(items, []);",
+    "  Array.prototype.map.call(other, project);",
+    "  sort.run.call(items);",
+    "  items.filter.bind(items);",
+    "  (Array.prototype.includes).call(items, row);",
+    "  (Array.prototype.sort as Sorter).apply(words, []);",
+    "}",
+    "export {}; declare global { interface Array<T> {length: number} }",
+    "declare const items: number[], words: string[], other: number;",
+  ].join("\n");
+  const structural = await scanWithTreeSitter(path, text);
+  expect(structural.coverage.status).toBe("complete");
+  expect(structural.findings.map((f) => [f.location.startLine, f.ruleId])).toEqual([
+    [2, "sort-in-loop"],
+    [4, "membership-in-loop"],
+    [5, "sort-in-loop"],
+    [6, "repeated-scan"],
+    [9, "membership-in-loop"],
+    [10, "sort-in-loop"],
+  ]);
+  const semantic = scanTypeScriptSnapshotSynchronously(process.cwd(), [{path, text}]);
+  expect(semantic.findings.map((f) => f.location.startLine)).toEqual([2, 4, 5, 6, 9, 10]);
+  expect(semantic.findings.slice(1).map((f) => [f.confidence, f.assumptions[0]])).toEqual([
+    ["type-informed", "receiver type: number[]"],
+    ["type-informed", "receiver type: number[]"],
+    ["candidate", "receiver type was unknown"],
+    ["type-informed", "receiver type: number[]"],
+    ["type-informed", "receiver type: string[]"],
+  ]);
 });

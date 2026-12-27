@@ -22,5 +22,9 @@ const {report, hotspots, callCoverage} = await scanNative(
   {workers: Number(workers ?? 4), calls: values.calls},
 );
 console.log(JSON.stringify(values.calls ? {report, hotspots, callCoverage} : report));
-if (report.coverage.some((entry) => entry.parseStatus !== "complete") || callCoverage?.skippedSyntax.length)
+if (
+  report.coverage.some((entry) => entry.parseStatus !== "complete") ||
+  callCoverage?.skippedSyntax.length ||
+  callCoverage?.skippedOversize.length
+)
   process.exitCode = 3;

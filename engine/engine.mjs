@@ -53,6 +53,7 @@ function patch(previous, bytes) {
 
 class Worker {
   slots = new Map();
+  large = new Map();
   child = spawn(worker, [], {stdio: ["pipe", "pipe", "inherit"]});
   constructor() {
     this.child.on("error", (error) => this.child.stdout.destroy(error));
@@ -63,8 +64,9 @@ class Worker {
     this.child.stdin.end();
     this.child.kill();
     this.slots.clear();
+    this.large.clear();
   }
-  frame({path, source}, stats, keep) {
+  frame({path, source, collect}, stats, keep) {
     const lang = grammarLanguageForPath(path);
     if (!lang) throw new Error("Unsupported grammar for " + path);
     const size = Buffer.byteLength(source);
@@ -73,23 +75,26 @@ class Worker {
       start = 0,
       end = 0xffffffff,
       payload = source;
-    const prior = this.slots.get(path);
-    if (keep && size <= 65536) {
+    // Reserve a separate slot so a large working file survives small-file churn.
+    const large = size > 65536;
+    const slots = large ? this.large : this.slots;
+    const prior = slots.get(path);
+    if (keep && size <= 1024 * 1024) {
       const bytes = Buffer.from(source);
       if (prior) {
         slot = prior.slot;
         ({start, end, payload} = patch(prior.bytes, bytes));
-        this.slots.delete(path);
-      } else if (this.slots.size === 16) {
-        const [victim, old] = this.slots.entries().next().value;
+        slots.delete(path);
+      } else if (slots.size === (large ? 1 : 16)) {
+        const [victim, old] = slots.entries().next().value;
         slot = old.slot;
-        this.slots.delete(victim);
-      } else slot = this.slots.size + 1;
-      this.slots.set(path, {slot, bytes});
+        slots.delete(victim);
+      } else slot = large ? 17 : slots.size + 1;
+      slots.set(path, {slot, bytes});
     }
     const length = typeof payload === "string" ? size : payload.length;
     stats.payloadBytes += length;
-    const header = [lang === "csharp" ? "c_sharp" : lang, slot, start, end, length].join(" ") + "\n";
+    const header = [lang === "csharp" ? "c_sharp" : lang, slot, start, end, length, collect ? 1 : 0].join(" ") + "\n";
     return {header, payload};
   }
   async send(files, stats, keep) {
@@ -106,6 +111,7 @@ class Worker {
   async receive(files, stats) {
     const results = [];
     let rest = "",
+      facts = [],
       found = new Map(),
       semantic = new Map(),
       size = 0;
@@ -128,12 +134,18 @@ class Worker {
           stats.parses++;
           stats.incremental += Number(status[2]);
           results.push({
+            facts: file.collect ? facts : undefined,
             structural: {coverage, findings: [...found.values()]},
             python: language === "python" ? pythonResult(coverage, [...semantic.values()]) : undefined,
           });
+          facts = [];
           found = new Map();
           semantic = new Map();
         } else {
+          if (file.collect && line.startsWith("@")) {
+            facts.push(line.slice(1));
+            continue;
+          }
           const match = /^([1-6]) ([1-9]\d*)$/.exec(line);
           if (!match) throw new Error("Invalid worker response");
           const rule = Number(match[1]),
@@ -189,7 +201,7 @@ export class Pool {
     const bins = Array.from({length: workers}, () => ({size: 0, indices: []}));
     const output = Array.from({length: files.length});
     for (const index of [...files.keys()].sort((a, b) => files[b].source.length - files[a].source.length)) {
-      const owner = this.#workers.findIndex((w) => w?.slots.has(files[index].path));
+      const owner = this.#workers.findIndex((w) => w?.slots.has(files[index].path) || w?.large.has(files[index].path));
       const bin = owner < 0 ? bins.reduce((a, b) => (a.size <= b.size ? a : b)) : bins[owner];
       bin.indices.push(index);
       bin.size += files[index].source.length + 1;

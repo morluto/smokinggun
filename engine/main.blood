@@ -1,6 +1,7 @@
 namespace hotspots
 
 extern service Tree {
+    fn fact() = "sg_fact"
     fn python() -> bool = "sg_python"
     fn name() -> std.ffi.CStr = "sg_name"
     fn rhs() -> std.ffi.CStr = "sg_rhs"
@@ -64,25 +65,30 @@ fn classify(k: str) -> u32 needs { Tree } fails { std.Malformed } {
 
 // A node only needs to know whether it repeats, not how many loops enclose it.
 @derive(Copy)
-struct Frame { repeated: bool, iterative: bool }
+struct Frame { repeated: bool, iterative: bool, outer: bool, decorator: bool, parameters: bool, generator: bool }
 
 fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
     let js = Tree.js()
     let python = Tree.python()
     let flow = Flow {scopes: [Map.new()],scope_depths:[],pending:[]}
     let states: Vec<PythonFrame> = [PythonFrame {}]
-    let stack: Vec<Frame> = [Frame { repeated: false, iterative: false }]
+    let stack: Vec<Frame> = [Frame { repeated: false, iterative: false, outer: false, decorator: false, parameters: false, generator: false }]
     loop {
         let depth = Tree.next().to_u64()
         if depth == 0 { break }
         let parent = stack[depth - 1]
         let k = Tree.kind().to_str()?
         let repeated = parent.repeated || (parent.iterative && !setup(k, Tree.field().to_str()?))
+        if k == "decorator" { repeated = parent.decorator }
+        else if k == "computed_property_name" { repeated = parent.outer }
+        else if parent.generator && k == "statement_block" { repeated = false }
+        let outer = repeated
         if js && is_function(k) {
             let owner = Tree.callback().to_str()?
             if owner != "()" { repeated = iterates(owner) }
         }
         if python {
+            Tree.fact()
             let state = python_step(mut flow, states[depth-1], depth, k, repeated)?
             if depth == states.len() { states.push(state) } else { states[depth] = state }
         }
@@ -91,7 +97,9 @@ fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
             let rule: u32 = if iterative { 1 } else { classify(k)? }
             if rule != 0 { Tree.emit(rule) }
         }
-        let frame = Frame { repeated, iterative }
+        let parameters = k == "formal_parameters"
+        let decorator = if parameters { parent.outer } else if parent.parameters { parent.decorator } else { outer }
+        let frame = Frame { repeated, iterative, outer, decorator, parameters, generator: k == "generator_function" }
         if depth == stack.len() { stack.push(frame) } else { stack[depth] = frame }
     }
 }
