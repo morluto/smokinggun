@@ -1,5 +1,20 @@
 # smokinggun
 
+## 5.0.1
+
+### Patch Changes
+
+- d9e0562: Load only the Blood grammars used by a scan and transfer source batches without cloning their strings into each worker. Report unavailable TypeScript coverage when the compiler worker exits without returning a result. Restore coverage for Rust macros named after primitive types and Go 1.26 calls to new with a value argument.
+- 891b958: Run structural and Python membership checks with the bundled Blood worker, sharing one parse per file. Fix Swift coverage that depended on the order of files containing raw strings. Check the worker in doctor and reject corrupted scanner assets.
+- 3c0ff87: Keep TypeScript coverage available when the calling Node process uses V8 flags or evaluates a module with `--input-type`.
+- Treat dotted --only paths as paths and accept ./ as the scan root.
+- 86aa787: Detect repeated collection work in inline JavaScript and TypeScript callbacks and negated Python membership tests. Exclude one-time loop setup and avoid rescanning nested binary expressions. Handle large pyperf and JMH sample groups and reject incomplete JMH records.
+- 55ab5e5: Detect repeated work in Python comprehensions, including calls from eager clauses. Respect shadowed collection names, class scopes, deferred function and lambda bodies, and one-time iterable setup.
+- 55ab5e5: Scan the Rust body of scripts with fenced Cargo metadata. Keep source locations intact and report partial coverage for unclosed or mismatched fences.
+- 70da1f0: Scan explicit TypeScript modules (`.mts` and `.cts`) and Kotlin scripts (`.kts`). Include both TypeScript formats in semantic snapshots and native call analysis.
+- 43e75a2: Allow programmatic repository scans to supply a structural batch implementation for already captured sources.
+- 70da1f0: Reuse source digests for unchanged caller-owned records in native incremental sessions. Changed strings and fresh records still go through content hashing.
+
 ## 5.0.0
 
 ### Major Changes
