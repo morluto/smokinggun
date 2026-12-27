@@ -414,10 +414,9 @@ test("bounded TypeScript programs retain local chains and mark cut imports unres
     {path: "a.ts", source: 'import {walk} from "./b"; while(active)walk()'},
     {path: "b.ts", source: "export function walk(){return rows.includes(1)};while(active)walk()"},
   ];
-  const cache = new Map(files.map((f) => [f.path, {row: {}}]));
-  const whole = analyzeCalls(files, undefined, cache);
+  const whole = analyzeCalls(files);
   assert.equal(whole.hotspots.length, 2);
-  const split = analyzeCalls(files, undefined, cache, 72);
+  const split = analyzeCalls(files, 72);
   assert.equal(split.callCoverage.jsPartitions, 2);
   assert.equal(split.callCoverage.unresolved, whole.callCoverage.unresolved + 1);
   assert.deepEqual(
@@ -595,4 +594,35 @@ for x in xs:
     hotspots.map((h) => h.chain.map((fn) => fn.name)),
     [["work"], ["lookup", "search"], ["typed"], ["comments"]],
   );
+});
+
+test("parent-package imports resolve the captured initializer and respect module ambiguity", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const files = [
+    {path: "pkg/__init__.py", source: "def walk(): return sorted(rows)"},
+    {path: "pkg/sub/main.py", source: "from .. import walk as go\nfor x in xs: go()"},
+  ];
+  const run = () => session.update(files, {calls: true});
+  assert.deepEqual(
+    (await run()).hotspots.map((h) => h.sink.path),
+    ["pkg/__init__.py"],
+  );
+  files.push({path: "pkg.py", source: "def walk(): pass"});
+  assert.deepEqual((await run()).hotspots, []);
+});
+
+test("a scheduled abort interrupts graph construction on a warm structural cache", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const files = [{path: "x.ts", source: "function work(){return rows.includes(1)} while(active)work()"}];
+  await import("./calls.mjs");
+  await session.update(files);
+  const controller = new AbortController();
+  const pending = session.update(files, {calls: true, signal: controller.signal});
+  setImmediate(() => controller.abort());
+  await assert.rejects(pending, {name: "AbortError"});
+  const result = await session.update(files, {calls: true});
+  assert.equal(result.stats.parses, 0);
+  assert.equal(result.hotspots.length, 1);
 });

@@ -143,12 +143,12 @@ function enclosingCallback(fn, checker, children) {
 
 // Bound compiler memory by grouping neighboring paths. A cut import has no
 // declaration in its program and must remain unresolved.
-export function analyzeCalls(files, signal, cache, limit = 8 * 1024 * 1024) {
+export function analyzeCalls(files, limit = 8 * 1024 * 1024) {
   const js = [],
     python = [];
   for (const file of files) {
     if (/\.(?:[cm]?js|jsx|ts|tsx)$/i.test(file.path)) js.push(file);
-    else if (cache.get(file.path).row.facts) python.push(file);
+    else if (file.facts) python.push(file);
   }
   // Stable insertion order also breaks ties between shortest witnesses.
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -173,7 +173,7 @@ export function analyzeCalls(files, signal, cache, limit = 8 * 1024 * 1024) {
   function flush() {
     if (!batch.length) return;
     callCoverage.jsPartitions++;
-    analyzeGroup(batch, signal, cache, hotspots, callCoverage, false);
+    analyzeGroup(batch, hotspots, callCoverage, false);
     batch = [];
     bytes = 0;
   }
@@ -188,13 +188,13 @@ export function analyzeCalls(files, signal, cache, limit = 8 * 1024 * 1024) {
     bytes += size;
   }
   flush();
-  if (python.length) analyzeGroup(python, signal, cache, hotspots, callCoverage, true);
+  if (python.length) analyzeGroup(python, hotspots, callCoverage, true);
   return {hotspots, callCoverage};
 }
 
 // Propagate one shortest witness backwards. Each function enters the queue
 // once, even in a recursive component. No inferred execution counts.
-function analyzeGroup(files, signal, cache, hotspots, callCoverage, python) {
+function analyzeGroup(files, hotspots, callCoverage, python) {
   const root = resolve("snapshot");
   const input = prepareSnapshotTypeScriptAnalysis(
     root,
@@ -232,7 +232,6 @@ function analyzeGroup(files, signal, cache, hotspots, callCoverage, python) {
   function visit(node, owner, repeated, definition) {
     const outerOwner = owner,
       outerRepeated = repeated;
-    signal?.throwIfAborted();
     if (ts.isFunctionLike(node)) {
       const callback = enclosingCallback(node, checker, children);
       if (callback === "iteration") repeated = true;
@@ -280,7 +279,7 @@ function analyzeGroup(files, signal, cache, hotspots, callCoverage, python) {
     indexClasses(file, checker, children);
   }
   for (const file of sources) visit(file, undefined, false);
-  if (python) pythonCalls(files, cache, {record, witness, callCoverage, signal});
+  if (python) pythonCalls(files, {record, witness, callCoverage});
   for (const target of witness.keys()) {
     for (const {owner, call, dispatch} of incoming.get(target) ?? []) {
       if (!witness.has(owner)) witness.set(owner, {target, call, dispatch});

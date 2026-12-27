@@ -94,8 +94,13 @@ function collect(path, source, facts, witness) {
       if (match && depth === 1) {
         const [, spec, name, alias] = match;
         const dots = spec.match(/^\.*/)[0].length;
-        const base = dots ? posix.join(posix.dirname(path), "../".repeat(dots - 1)) : "";
-        const target = posix.join(base, spec.slice(dots).replaceAll(".", "/"));
+        // Resolve parent packages without retaining a trailing slash on bare imports.
+        const base = dots ? posix.dirname(path) : "";
+        const target = posix.join(
+          base,
+          "../".repeat(Math.max(0, dots - 1)),
+          spec.slice(dots).replaceAll(".", "/") || ".",
+        );
         bind(scope, alias ?? name, {target, name});
       } else if (text().includes("*")) scope.opaque = true;
       else block(scope, text());
@@ -171,13 +176,10 @@ function implementations(scope, method, awaited) {
   return [...targets];
 }
 
-export function pythonCalls(files, cache, {record, witness, callCoverage, signal}) {
+export function pythonCalls(files, {record, witness, callCoverage}) {
   const modules = new Map();
-  for (const {path, source} of files) {
-    const {facts, structural} = cache.get(path).row;
-    if (!facts) continue;
-    signal?.throwIfAborted();
-    if (structural.coverage.status !== "complete") {
+  for (const {path, source, facts, complete} of files) {
+    if (!complete) {
       callCoverage.skippedSyntax.push(path);
       continue;
     }
@@ -193,7 +195,7 @@ export function pythonCalls(files, cache, {record, witness, callCoverage, signal
       let target = module.names.get(name);
       if (target?.target) {
         const file = modules.get(target.target + ".py"),
-          pkg = modules.get(target.target + "/__init__.py");
+          pkg = modules.get(posix.join(target.target, "__init__.py"));
         const imported = file && pkg ? undefined : (file ?? pkg);
         target = imported && !imported.opaque ? imported.names.get(target.name) : undefined;
       }
