@@ -58,7 +58,8 @@ function collect(path, source, facts, witness) {
       parent.repeated || (parent.loop && depth === parent.depth + 1 && (role === "body" || role === "condition"));
     const frame = {depth, scope, repeated};
     stack.push(frame);
-    if (kind === "class") {
+    if (kind === "await") frame.awaiting = true;
+    else if (kind === "class") {
       const header = /^class\s+(\w+)\s*(?:\(\s*(\w*)\s*\))?\s*:\s*$/.exec(text());
       if (!header || depth !== 1) {
         block(scope, text());
@@ -68,9 +69,9 @@ function collect(path, source, facts, witness) {
       const cls = {className: header[1], baseName: header[2], names: new Map(), writes: new Map(), children: []};
       bind(module, header[1], cls);
       frame.scope = cls;
-    } else if (kind === "function_definition") {
+    } else if (kind === "function_definition" || kind === "coroutine") {
       const name = text();
-      const fn = {name, path, location: location(), names: new Map()};
+      const fn = {name, path, coroutine: kind === "coroutine", location: location(), names: new Map()};
       if (scope.className && depth === 3) fn.cls = scope;
       const supported = fn.cls || (scope === module && depth === 1);
       bind(scope, name, supported ? fn : undefined);
@@ -101,6 +102,7 @@ function collect(path, source, facts, witness) {
     else if (kind === "call" || kind === "dynamic") {
       module.calls.push({
         scope,
+        awaited: parent.awaiting && depth === parent.depth + 1,
         name: kind === "call" ? text() : undefined,
         method: kind === "dynamic" ? /^self\.(\w+)$/.exec(text())?.[1] : undefined,
         call: location(),
@@ -139,7 +141,7 @@ function collect(path, source, facts, witness) {
 
 // Only plain local single inheritance. Refuse ambiguous or incomplete
 // hierarchies instead of guessing from all methods with the same name.
-function implementations(scope, method) {
+function implementations(scope, method, awaited) {
   if (!scope.receiver || scope.rebound || scope.opaque) return;
   const queue = [scope.cls],
     targets = new Set();
@@ -151,7 +153,7 @@ function implementations(scope, method) {
       if (++n > 16 || current.opaque || current.writes.has(method) || current.names.has("__getattribute__")) return;
       if (current.names.has(method)) {
         body = current.names.get(method);
-        if (!body?.receiver || body.opaque) return;
+        if (!body?.receiver || body.opaque || (body.coroutine && !awaited)) return;
         break;
       }
     }
@@ -177,9 +179,9 @@ export function pythonCalls(files, cache, {record, witness, callCoverage, signal
     modules.set(path, collect(path, source, facts, witness));
   }
   for (const module of modules.values()) {
-    for (const {scope, name, method, call, repeated} of module.calls) {
+    for (const {scope, name, method, call, repeated, awaited} of module.calls) {
       if (method) {
-        record(call, scope, repeated, module.opaque ? undefined : implementations(scope, method), "self");
+        record(call, scope, repeated, module.opaque ? undefined : implementations(scope, method, awaited), "self");
         continue;
       }
       let target = module.names.get(name);
@@ -190,7 +192,7 @@ export function pythonCalls(files, cache, {record, witness, callCoverage, signal
         target = imported && !imported.opaque ? imported.names.get(target.name) : undefined;
       }
       const shadowed = scope.opaque || module.opaque || (scope !== module && scope.names.has(name));
-      if (shadowed || !target?.location || target.opaque) {
+      if (shadowed || !target?.location || target.opaque || (target.coroutine && !awaited)) {
         callCoverage.unresolved++;
         if (!shadowed && name === "sorted" && !module.names.has(name) && scope !== module && !witness.has(scope))
           witness.set(scope, {operation: "sorted", sink: call});

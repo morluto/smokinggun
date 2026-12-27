@@ -19,10 +19,13 @@ export class Session {
     this.#busy = true;
     try {
       signal?.throwIfAborted();
+      // Retain the exact input strings used for hashing across asynchronous work.
+      const snapshot = calls ? [] : undefined;
       const next = new Map(),
         selected = [];
       for (const {path, source} of files) {
         if (next.has(path)) throw new Error("Duplicate path: " + path);
+        snapshot?.push({path, source});
         const digest = createHash("sha256").update(source, "utf16le").digest("hex");
         const old = this.#cache.get(path);
         const collect = calls && grammarLanguageForPath(path) === "python";
@@ -43,7 +46,7 @@ export class Session {
         if (this.#analysis && !changed) analysis = this.#analysis;
         else {
           const {analyzeCalls} = await import("./calls.mjs");
-          analysis = analyzeCalls(files, signal, next);
+          analysis = analyzeCalls(snapshot, signal, next);
         }
       }
       signal?.throwIfAborted();

@@ -4,5 +4,8 @@
     "engine/{benchmark,benchmark-calls,test,edits.test,frontier.test,verify-session,verify-corpus,scan,check-reports}.mjs"
   ],
   "ignore": ["fixtures/**", "engine/build/**"],
-  "ignoreDependencies": ["verdaccio"]
+  "ignoreDependencies": ["verdaccio"],
+  "paths": {
+    "../dist/*": ["src/*"]
+  }
 }

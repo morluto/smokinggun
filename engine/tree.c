@@ -396,14 +396,18 @@ void sg_fact(void) {
     kind = "bind";
   else if (is(node, "class_definition")) {
     kind = "class";
-  } else if (is(node, "function_definition"))
+  } else if (is(node, "function_definition")) {
+    if (is(ts_node_child(node, 0), "async"))
+      kind = "coroutine";
     text = field(node, "name");
-  else if (is(node, "call")) {
+  } else if (is(node, "call")) {
     text = field(node, "function");
     if (!is(text, "identifier"))
       kind = "dynamic";
   } else if (is(node, "for_statement") || is(node, "while_statement"))
     kind = "loop";
+  else if (is(node, "await"))
+    kind = "await";
   else if (is(node, "block") || is(node, "else_clause"))
     kind = "region";
   else if (is(node, "lambda") || is(node, "decorated_definition") ||

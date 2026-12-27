@@ -466,3 +466,81 @@ for x in xs: local(x)
   assert.equal(changed.hotspots.length, 2);
   assert(changed.hotspots.every((h) => h.cost.includes("lookup")));
 });
+
+test("a caller reusing its input objects cannot poison the graph cache during a scan", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const file = {path: "x.ts", source: "function scan(){return rows.find(f)} while(ready)scan()"};
+  const input = [{...file}];
+  const pending = session.update(input, {calls: true});
+  input[0].source = "";
+  const first = await pending;
+  assert.equal(first.hotspots.length, 1);
+  const warm = await session.update([file], {calls: true});
+  assert.equal(warm.stats.parses, 0);
+  assert.deepEqual(warm.hotspots, first.hotspots);
+});
+
+test("the call graph distinguishes declaration-time evaluation, immediate execution and deferred work", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `function scan(){return rows.includes(1)}
+ for (const x of xs) {
+   (function(){ scan() }).call(null);
+   (()=>scan()).apply(null,[]);
+   new (function(){scan()})();
+   new Task(function(){scan()});
+   const o={ [scan()](){scan()} };
+   class C { method(@dec(scan()) x=scan()){scan()} }
+   (scan as Function)();
+   scan.call(null);
+   scan.bind(null);
+ }`;
+  const {hotspots} = await session.update([{path: "x.ts", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.call.line),
+    [3, 4, 5, 7, 8, 9, 10],
+  );
+});
+
+test("Python coroutine construction is deferred until awaited, including self calls", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `async def work():
+    for y in ys: pass
+class A:
+    async def method(self): return sorted(rows)
+    async def run(self):
+        for x in xs:
+            work()
+            self.method()
+            await work()
+            await self.method()
+`;
+  const {hotspots} = await session.update([{path: "x.py", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.call.line),
+    [9, 10],
+  );
+});
+
+test("class declarations defer instance fields while evaluating static fields and computed keys", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = `function work(){return rows.includes(1)}
+ function factory(){return class { value=work() }}
+ while(active){
+   class A {
+     value=work();
+     static once=work();
+     [work()]=work();
+     static { work(); }
+   }
+   factory();
+ }`;
+  const {hotspots} = await session.update([{path: "fields.ts", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.call.line),
+    [6, 7, 8],
+  );
+});

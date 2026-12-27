@@ -48,8 +48,29 @@ function indexClasses(node, checker, children) {
   ts.forEachChild(node, (child) => indexClasses(child, checker, children));
 }
 
+function wrapper(node) {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  );
+}
+function forwarded(expr) {
+  return ts.isPropertyAccessExpression(expr) && (expr.name.text === "call" || expr.name.text === "apply");
+}
 function targetsOf(call, checker, children) {
-  const expr = call.expression;
+  let expr = call.expression;
+  while (wrapper(expr)) expr = expr.expression;
+  const targets = resolveTargets(expr, checker, children);
+  if (targets || !forwarded(expr)) return targets;
+  // Only follow Function.call/apply on an actual callable receiver.
+  expr = expr.expression;
+  while (wrapper(expr)) expr = expr.expression;
+  if (checker.getTypeAtLocation(expr).getCallSignatures().length) return resolveTargets(expr, checker, children);
+}
+function resolveTargets(expr, checker, children) {
   if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
     const key = ts.isPropertyAccessExpression(expr) ? expr.name : expr.argumentExpression;
     if (!key || (ts.isElementAccessExpression(expr) && !ts.isStringLiteral(key))) return;
@@ -71,20 +92,20 @@ function targetsOf(call, checker, children) {
     if (targets.every(Boolean)) return [...new Set(targets)];
     return;
   }
-  const fn = directTarget(call, checker);
+  const fn = directTarget(expr, checker);
   if (fn) return [fn];
 }
 
-function directTarget(call, checker) {
-  if (!ts.isIdentifier(call.expression)) return;
-  let symbol = checker.getSymbolAtLocation(call.expression);
+function directTarget(expr, checker) {
+  if (!ts.isIdentifier(expr)) return;
+  let symbol = checker.getSymbolAtLocation(expr);
   if (!symbol) return;
   const imported = (symbol.flags & ts.SymbolFlags.Alias) !== 0;
   if (imported) symbol = checker.getAliasedSymbol(symbol);
   if (symbol.declarations?.length !== 1) return;
   const decl = symbol.valueDeclaration;
   // Script globals in separate files may have unrelated execution contexts.
-  if (!decl || (!imported && decl.getSourceFile() !== call.getSourceFile())) return;
+  if (!decl || (!imported && decl.getSourceFile() !== expr.getSourceFile())) return;
   if (ts.isFunctionDeclaration(decl) && decl.body && !decl.asteriskToken) return decl;
   if (
     ts.isVariableDeclaration(decl) &&
@@ -99,15 +120,16 @@ function directTarget(call, checker) {
 function enclosingCallback(fn, checker, children) {
   if (fn.asteriskToken) return;
   let expr = fn;
-  while (
-    ts.isParenthesizedExpression(expr.parent) ||
-    ts.isAsExpression(expr.parent) ||
-    ts.isSatisfiesExpression(expr.parent) ||
-    ts.isTypeAssertionExpression(expr.parent) ||
-    ts.isNonNullExpression(expr.parent)
-  )
-    expr = expr.parent;
+  while (wrapper(expr.parent)) expr = expr.parent;
   const call = expr.parent;
+  if (ts.isNewExpression(call) && call.expression === expr && ts.isFunctionExpression(fn)) return "immediate";
+  if (
+    forwarded(call) &&
+    call.expression === expr &&
+    ts.isCallExpression(call.parent) &&
+    call.parent.expression === call
+  )
+    return "immediate";
   if (!ts.isCallExpression(call)) return;
   if (call.expression === expr) return "immediate";
   if (
@@ -204,7 +226,9 @@ function analyzeGroup(files, signal, cache, hotspots, callCoverage, python) {
       }
     }
   }
-  function visit(node, owner, repeated) {
+  function visit(node, owner, repeated, definition) {
+    const outerOwner = owner,
+      outerRepeated = repeated;
     signal?.throwIfAborted();
     if (ts.isFunctionLike(node)) {
       const callback = enclosingCallback(node, checker, children);
@@ -227,7 +251,20 @@ function analyzeGroup(files, signal, cache, hotspots, callCoverage, python) {
       : ts.isForOfStatement(node) || ts.isForInStatement(node)
         ? node.expression
         : undefined;
-    ts.forEachChild(node, (child) => visit(child, owner, repeated || (loop && child !== setup)));
+    ts.forEachChild(node, (child) => {
+      if (
+        ts.isPropertyDeclaration(node) &&
+        node.initializer === child &&
+        !node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
+      ) {
+        // An instance field is initialized at construction, not declaration.
+        visit(child, undefined, false);
+      } else if (ts.isDecorator(child) && definition) visit(child, definition.owner, definition.repeated);
+      else if (ts.isDecorator(child)) visit(child, outerOwner, outerRepeated);
+      else if (ts.isComputedPropertyName(child)) visit(child, outerOwner, outerRepeated);
+      else if (ts.isParameter(child)) visit(child, owner, repeated, {owner: outerOwner, repeated: outerRepeated});
+      else visit(child, owner, repeated || (loop && child !== setup));
+    });
   }
   for (const file of input.program?.getSourceFiles() ?? []) {
     if (file.isDeclarationFile) continue;
