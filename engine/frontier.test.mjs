@@ -832,3 +832,27 @@ test("Python graph reuse follows component splits, new exports and ambiguous pac
   callee.source = "def lookup(";
   await check(2, ["m.py"]);
 });
+
+test("omitted Python wrappers cannot extend a function, loop or deferred scope over its siblings", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const caller = {path: "caller.py", source: "from lib import work\nfor x in rows: work(x)"};
+  const library = {path: "lib.py", source: "def work(x): return sorted(x)\nwork = None"};
+  const {hotspots} = await session.update([caller, library], {calls: true});
+  assert.deepEqual(hotspots, []);
+  library.source = [
+    "def work(x): return False",
+    "sorted(rows)",
+    "def heavy(x): return sorted(x)",
+    "for x in rows: pass",
+    "[heavy(x)]",
+    "for y in rows:",
+    "    deferred = lambda x: heavy(x)",
+    "    [[heavy(y)]]",
+  ].join("\n");
+  const result = await session.update([caller, library], {calls: true});
+  assert.deepEqual(
+    result.hotspots.map((h) => [h.call.path, h.call.line]),
+    [["lib.py", 8]],
+  );
+});

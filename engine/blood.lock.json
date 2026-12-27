@@ -20,7 +20,7 @@
     "../grammar.lock.json": "e0dec06cccb4b78291cc4ca3565243d7c70ef38ce0b16af8c1a3c0d9541d555d",
     "build.py": "5bd4365ad22b688de39f62e8b69fa3c5fe501ed442e6f35ce71454144f0645c6",
     "portable.py": "d4c047cdf58fab2d57205d7594a475e9f34cb1d977dbc6e9666ac6846c138acd",
-    "tree.c": "b6cb15a6eb32ddedcffb19a6d688f93671f6541b0e1c3fd9bd2478a8ce40f36c",
+    "tree.c": "db8567146a1d5db95f44c478651f1101902a7649ee1bc004db21698957ae4e65",
     "patches/go.patch": "69d5652832fca8ad6a473ef9de466f67e22ff04dea43238906d4e4721123ae0c",
     "patches/rust.patch": "3db98151515265e8bc9cc39b4f8ebf922395c8af6b8aef1ed4df72ef208c3ab3",
     "main.blood": "28d2ca9d131b8e2d7b63e61453e30352e36c1df72bcbd24bc46a42e71b1decfb",

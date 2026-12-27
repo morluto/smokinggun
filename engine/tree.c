@@ -508,8 +508,11 @@ void sg_fact(void) {
       return;
   }
   TSPoint p = ts_node_start_point(node);
-  printf("@%u %u %u %s %s %u %u\n", depth, p.row + 1, p.column, kind,
+  // A fact may describe only the callee or declaration name. Also send the
+  // enclosing node's end so the reader can leave it across omitted siblings.
+  printf("@%u %u %u %s %s %u %u %u\n", depth, p.row + 1, p.column, kind,
          *role ? role : "-", ts_node_start_byte(text),
          is(node, "class_definition") ? ts_node_start_byte(field(node, "body"))
-                                      : ts_node_end_byte(text));
+                                      : ts_node_end_byte(text),
+         ts_node_end_byte(node));
 }

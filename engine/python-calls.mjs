@@ -42,11 +42,13 @@ function collect(path, source, facts, witness) {
   }
   const lookups = [];
   const module = {names: new Map(), calls: []};
-  const stack = [{depth: 0, scope: module}];
+  const stack = [{depth: 0, end: Infinity, scope: module}];
   for (const fact of facts) {
-    const [level, row, col, kind, role, start, end] = fact.split(" ");
+    const [level, row, col, kind, role, start, end, nodeEnd] = fact.split(" ");
     const depth = Number(level);
-    while (stack.at(-1).depth >= depth) stack.pop();
+    // Facts omit wrappers such as expression_statement. A deeper fact
+    // beginning past the previous node belongs to a different subtree.
+    while (stack.at(-1).depth >= depth || stack.at(-1).end <= Number(start)) stack.pop();
     const parent = stack.at(-1);
     if (parent.skip) continue;
     const {scope} = parent;
@@ -72,9 +74,10 @@ function collect(path, source, facts, witness) {
       else block(scope, text());
       continue;
     }
+    if (nodeEnd === undefined) throw new Error("Missing Python node boundary. Rebuild the native worker.");
     const repeated =
       parent.repeated || (parent.loop && depth === parent.depth + 1 && (role === "body" || role === "condition"));
-    const frame = {depth, scope, repeated};
+    const frame = {depth, end: Number(nodeEnd), scope, repeated};
     stack.push(frame);
     if (kind === "omit") frame.skip = true;
     else if (kind === "await") frame.awaiting = true;

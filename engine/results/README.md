@@ -1,21 +1,27 @@
 # Reusing independent Python call graphs
 
-[Samples and digests](python-components.json) compare the [previous session](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4) with component reuse on shared Linux, Node 24.24.0. Each pair used the same captured source contents. Three fresh processes per build each ran an initial graph, two unchanged updates and eight edits. The candidate ran second, first, then second. Each edit toggled one synthetic call between sorted and tuple in memory. The target projects were never executed. Values below are medians across 24 edits per row, with the previous build first.
+[Samples and digests](python-components.json) compare the [previous session](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4) with component reuse on shared Linux, Node 24.24.0. Both sides used the corrected Python scope resolver and native worker to isolate the effect of reuse. Each pair used the same captured source contents. Three fresh processes per build each ran an initial graph, two unchanged updates and eight edits. The candidate ran second, first, then second. Each edit toggled one synthetic call between sorted and tuple in memory. The target projects were never executed. Values below are medians across 24 edits per row, with the previous build first.
 
 | Edited path | Files relinked | Files sent with source | Update time in ms |
 | --- | ---: | ---: | ---: |
-| django/apps/config.py | 911 → 1 | 1 → 1 | 34 → 27.5 |
-| django/utils/functional.py | 911 → 280 | 1 → 1 | 34 → 32.5 |
-| pandas/core/frame.py | 390 → 236 | 81 → 33 | 109.5 → 103 |
+| django/apps/config.py | 911 → 1 | 1 → 1 | 37 → 26 |
+| django/utils/functional.py | 911 → 280 | 1 → 1 | 35 → 33 |
+| pandas/core/frame.py | 390 → 236 | 81 → 33 | 136.5 → 108 |
 
-Each edit parsed one file on both builds. All 99 paired result digests matched, including structural results, Python membership, ordered hotspots and call coverage. The first graph still visits every file. Median initial graph times changed from 1,324 to 1,210 ms, 1,141 to 1,312 ms and 892 to 926 ms in table order. Timing varies with load. These samples demonstrate a reduction in relinking work with mixed startup costs. Host peak RSS is cumulative and excludes native child processes.
+Each edit parsed one file on both builds. All 99 paired result digests matched, including structural results, Python membership, ordered hotspots and call coverage. The first graph still visits every file. Median initial graph times changed from 1,586 to 1,326 ms, 1,458 to 1,310 ms and 898 to 1,026 ms in table order. Timing varies with load. These samples demonstrate a reduction in relinking work with mixed startup costs. Host peak RSS is cumulative and excludes native child processes.
 
-Build both revisions with native workers, check out the target revisions in the sample file, and run each pair with the matching target root and edited path. Repeat with fresh processes in the recorded order. Each array follows the phase order. Timing and peak RSS have one array per run. The remaining fields were identical across the three passes of each build.
+Use a disposable build of the baseline, with its original grouping and worker client. Copy in the two scope fixes and rebuild its native worker. Check out the target revisions in the sample file and run each pair from the candidate checkout with the matching target root and edited path. Use absolute paths. Repeat with fresh processes in the recorded order. Each array follows the phase order. Timing and peak RSS have one array per run. The remaining fields were identical across the three passes of each build.
 
 ```sh
-node "$baseline/engine/benchmark-reuse.mjs" "$root" "$path" 8 2 > "$scratch/baseline.json"
+cp engine/tree.c engine/python-calls.mjs "$baseline/engine/"
+(cd "$baseline/engine" && python3 build.py)
+CALL_SESSION="$baseline/engine/incremental.mjs" node engine/benchmark-reuse.mjs "$root" "$path" 8 2 > "$scratch/baseline.json"
 CALL_EXPECTED="$scratch/baseline.json" node engine/benchmark-reuse.mjs "$root" "$path" 8 2
 ```
+
+## Independent scope controls
+
+The previous resolver could assign a later module statement to the preceding function because the native stream skips wrappers. It still reported chains to a function immediately followed by a same-name assignment to None. With the fix, appending that assignment to the captured module removed seven Django chains through `import_string`, one pandas chain through `new_block_2d` and 16 through `pprint_thing` in separate trials. Removing the assignment restored each original hotspot list. For each function, the incremental session matched a fresh full graph through package ambiguity, malformed source, removal, relocation to an initializer, shadowing and restoration in reversed input order.
 
 # Rust script coverage
 
