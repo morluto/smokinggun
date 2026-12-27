@@ -56,6 +56,22 @@ next_state:
     return source[:start] + "".join(code) + source[modes:]
 
 
+def build_reference(dest, grammar):
+    # A standalone position-independent grammar uses the host's memory
+    # and imports, unlike the self-contained portable Blood worker.
+    root = Path(os.environ.get("WASI_SYSROOT", "/usr"))
+    target = Path("..") / grammar["file"]
+    subprocess.run([
+        os.environ.get("BLOOD_CC", "clang-19"), "--target=wasm32-wasi",
+        f"--sysroot={root}", f"-B{root}/lib/llvm-19/bin", "-fPIC", "-Os",
+        "-I", dest / "src", "-shared", "-nostdlib", "-fvisibility=hidden",
+        "-Wl,--no-entry,--allow-undefined,--strip-all,--export=tree_sitter_" + grammar["language"],
+        *sorted((dest / "src").glob("*.c")), "-o", target,
+    ], check=True)
+    if sha256(target.read_bytes()).hexdigest() != grammar["sha256"]:
+        raise ValueError(f"Review regenerated {target} and update grammar.lock.json")
+
+
 def build_portable(files, runtime, out):
     version = subprocess.check_output(["blood", "--version"], text=True).strip()
     if not version.startswith("blood 0.0.24 "):
@@ -110,7 +126,7 @@ writeFileSync(process.argv[2], brotliCompressSync(readFileSync(process.argv[1]),
 """, module, asset], check=True)
         modules[key] = sha256(asset.read_bytes()).hexdigest()
     inputs = [Path("../grammar.lock.json"), Path("build.py"), Path("portable.py"),
-              Path("tree.c"), *sorted(Path(".").glob("*.blood"))]
+              Path("tree.c"), *sorted(Path("patches").glob("*.patch")), *sorted(Path(".").glob("*.blood"))]
     lock = {"compiler": version, "modules": modules,
             "inputs": {str(p): sha256(p.read_text().encode()).hexdigest() for p in inputs}}
     Path("blood.lock.json").write_text(json.dumps(lock, indent=2) + "\n")

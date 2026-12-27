@@ -1,0 +1,6 @@
+diff --git a/grammar.js b/grammar.js
+index 4a0ff4b..627b818 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -981,0 +982 @@ module.exports = grammar({
++        alias(choice(...primitiveTypes), $.identifier),

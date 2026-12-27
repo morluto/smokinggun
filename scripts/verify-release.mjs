@@ -7,6 +7,8 @@ const run = promisify(execFile);
 const packageJson = JSON.parse(await readFile("package.json", "utf8"));
 const grammarLock = JSON.parse(await readFile("grammar.lock.json", "utf8"));
 const failures = [];
+if (packageJson.dependencies[grammarLock.runtime.package] !== grammarLock.runtime.version)
+  failures.push("Grammar runtime version does not match package.json");
 const worker = JSON.parse(await readFile("engine/blood.lock.json", "utf8"));
 const digest = (input) => createHash("sha256").update(input).digest("hex");
 const assets = grammarLock.grammars.map(({language}) => language.replaceAll("-", ""));

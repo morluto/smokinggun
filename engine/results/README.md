@@ -42,6 +42,21 @@ Four pairs per checkout compare the first per-language build to the revised sche
 
 All twelve results matched. A further pair per checkout against the combined worker, with the revised scheduler running first, matched all ten reports. The final entries record that single pass separately from the medians. Peak RSS fell on all ten checkouts. Vite, TypeScript and Cargo took longer in this pass. The sample does not isolate wall-clock regressions from host variation.
 
+## Rust and Go parser coverage
+
+The timings above predate the grammar patches. The [scheduler revision](https://github.com/morluto/smokinggun/commit/040d246d647f3c9ac4990b8162e0c51ead2eb102) is the baseline for this separate correctness check. Use the same Cargo and Gin revisions listed in worker-memory.json. Full capture includes test fixtures omitted by the runtime profile.
+
+| Full checkout | Files | Previous partial | Revised partial | Newly complete | Findings in newly complete files |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cargo | 1,399 | 532 | 48 | 484 | 48 |
+| Gin | 105 | 2 | 0 | 2 | 0 |
+
+The Rust grammar previously rejected a macro named str, as in [Cargo's tests](https://github.com/rust-lang/cargo/blob/547f5f31a464845475af9b51faf3260e3c292762/tests/testsuite/build.rs#L41). The Go grammar required a type in [new calls with initial values](https://go.dev/blog/go1.26). Both changes are in the grammar source used to generate the native parser, the bundled Blood module and the standalone reference parser. No error nodes are hidden. The remaining Cargo cases include malformed rustfix fixtures and scripts with embedded manifest front matter.
+
+All 970 files previously parsed completely retained identical ordered structural results. All 1,504 inputs agreed across native, portable and revised standalone parsers. The Rust and Go upstream parser suites passed 151 and 67 cases respectively. The SmokingGun corpus checks both recovered cases in files containing a known hotspot. Truncated macro delimiters and incomplete Go expressions still report partial coverage with no findings.
+
+To reproduce the full checkout comparison, use capture from engine.mjs, then compare the structural portion of scanBloodBatch and Session.update with scanWithTreeSitter from each build for every captured input. Compare coverage and ordered findings, including paths and line numbers. On the runtime profile, Cargo's structural parse status changed from partial to complete with 570 policy findings in both runs. Its revised report digest excluding timings is `94df71b6c018d8f037ce743feedb7b75cad90233ed78624747257ac5a28e6472`. The Gin runtime profile omits its two affected test files.
+
 ## Named callback checks
 
 The optional native graph was run against ESLint, Vite and TypeScript with two workers and the runtime profile. Run `node --max-old-space-size=1280 engine/scan.mjs /path/to/checkout 2 --calls` in both builds. Structural reports excluding timings and call coverage counters matched. The table counts candidate chains. A change to the selected witness can replace a chain, so the difference between columns is not the number of new callback sites.

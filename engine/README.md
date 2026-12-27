@@ -6,7 +6,7 @@ The installed CLI and repository API run the four structural rules and Python me
 
 The portable and native builds share main.blood, python.blood and tree.c. The portable worker imports only captured input and result callbacks. Unexpected WASI operations throw. The host loads only the grammars in the snapshot. It verifies each compressed module's digest before compiling it once per process. Each thread gets a separate instance. Up to two threads consume single-language chunks of at most 8 MiB of UTF-8 source. When the whole snapshot fits in 8 MiB and two threads are available, the target chunk size is 4 MiB. A file over the chunk limit runs alone. Each chunk uses a dedicated buffer transferred to its worker. The worker copies the indicated slices into WebAssembly memory. No pooled or caller-owned buffer is detached. Results return in input order. Aborts, traps, invalid output or a 120-second batch deadline fail the scan. Partial parses still report incomplete coverage.
 
-Normal builds and installs use the checked-in modules. To regenerate them on Linux, install Blood 0.0.24, Clang and LLD 19.1.7, libclang-rt-19-dev-wasm32 and wasi-libc (Debian 13, snapshot 574b88d). Set WASI_SYSROOT if the headers and libraries are outside /usr. From engine run the following commands.
+Normal builds and installs use the checked-in modules. To regenerate them on Linux, install Blood 0.0.24, tree-sitter-cli 0.26.11, GNU patch, Clang and LLD 19.1.7, libclang-rt-19-dev-wasm32 and wasi-libc (Debian 13, snapshot 574b88d). Set WASI_SYSROOT if the headers and libraries are outside /usr. From engine run the following commands.
 
 ```sh
 python3 build.py --portable
@@ -17,9 +17,11 @@ pnpm verify:release
 
 The build emits Blood LLVM IR, links one module per pinned parser and compresses each with Node Brotli quality 9. Release checks verify the module set and the binary and normalized build input hashes in blood.lock.json. The build patches a copy of the pinned Swift scanner to allocate one state object, clear it on empty deserialization and use 64-bit token masks. Clang 19 ran out of memory compiling the generated Swift lexer for wasm32. The portable build splits its 2,039 cases into smaller functions, preserving the match flag and advancing once per transition. Recheck these assumptions on grammar upgrades.
 
+The pinned Rust grammar mistakes a primitive name in macro position for a type. The pinned Go grammar permits a type as the first argument of new but misses Go 1.26 value expressions. The build applies the patches under `engine/patches` to fresh copies of the pinned checkouts before generating both parsers. The Go patch keeps make separate. The portable build also emits standalone grammars from those same sources for web-tree-sitter and checks their hashes. On a grammar upgrade, remove patches accepted upstream and rerun both upstream corpus suites with `tree-sitter test` in the generated grammar directories before accepting new hashes.
+
 ## Native build and run
 
-Tested on Linux x86-64 with Blood 0.0.24, Clang 19, GNU ar, Python 3.12, Git, Node 24 and pnpm 11. Use a trusted checkout. Building fetches and compiles third-party C code. Scanning itself is offline.
+Tested on Linux x86-64 with Blood 0.0.24, tree-sitter-cli 0.26.11, GNU patch, Clang 19, GNU ar, Python 3.12, Git, Node 24 and pnpm 11. Use a trusted checkout. Building fetches and compiles third-party C code. Scanning itself is offline.
 
 ```sh
 # From the SmokingGun root
