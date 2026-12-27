@@ -384,6 +384,80 @@ static const char *name_of(TSNode n) {
   scratch[length] = 0;
   return scratch;
 }
+
+// The result expression precedes its clauses in source order. Enumerate
+// targets before visiting that expression. Never descend into an iterable,
+// annotation, default value, or the receiver of an attribute/subscript write.
+// Blood drains this cursor before advancing the main syntax cursor.
+const char *sg_local(bool first) {
+  static TSTreeCursor targets;
+  static unsigned level;
+  static bool first_param;
+  bool params = is(node, "function_definition") || is(node, "lambda");
+  bool loop = is(node, "for_statement");
+  if (first) {
+    TSNode root = params ? field(node, "parameters") : node;
+    if (ts_node_is_null(root))
+      return "";
+    targets = ts_tree_cursor_new(root);
+    level = ts_tree_cursor_goto_first_child(&targets) ? 1 : 0;
+    first_param = true;
+  } else {
+    goto advance;
+  }
+  while (level) {
+    TSNode target = ts_tree_cursor_current_node(&targets);
+    if (params) {
+      if (!ts_node_is_named(target) || ts_node_is_extra(target))
+        goto advance;
+      if (is(target, "typed_default_parameter") ||
+          is(target, "default_parameter"))
+        target = field(target, "name");
+      else if (is(target, "typed_parameter"))
+        target = ts_node_named_child(target, 0);
+      bool splat = is(target, "list_splat_pattern") ||
+                   is(target, "dictionary_splat_pattern");
+      if (splat)
+        target = ts_node_named_child(target, 0);
+      bool receiver = first_param && !splat;
+      first_param = false;
+      if (!is(target, "identifier"))
+        goto advance;
+      if (facts)
+        printf("@%u 1 0 parameter %s %u %u\n", depth + 1,
+               receiver ? "first" : "-", ts_node_start_byte(target),
+               ts_node_end_byte(target));
+      return name_of(target);
+    }
+    if (!loop && level == 1 && !is(target, "for_in_clause"))
+      goto advance;
+    if (level == (loop ? 1u : 2u)) {
+      const char *role = ts_tree_cursor_current_field_name(&targets);
+      if (!role || strcmp(role, "left"))
+        goto advance;
+    }
+    if (is(target, "subscript") || is(target, "attribute"))
+      goto advance;
+    if (is(target, "identifier")) {
+      if (facts && !loop)
+        printf("@%u 1 0 local - %u %u\n", depth + 1,
+               ts_node_start_byte(target), ts_node_end_byte(target));
+      return name_of(target);
+    }
+    if (ts_tree_cursor_goto_first_child(&targets)) {
+      level++;
+      continue;
+    }
+  advance:
+    while (level && !ts_tree_cursor_goto_next_sibling(&targets)) {
+      ts_tree_cursor_goto_parent(&targets);
+      level--;
+    }
+  }
+  ts_tree_cursor_delete(&targets);
+  return "";
+}
+
 const char *sg_name(void) { return name_of(node); }
 const char *sg_rhs(void) {
   TSNode right = field(node, "right");
@@ -408,37 +482,9 @@ const char *sg_operand(uint32_t i) {
   return *name ? name : "?";
 }
 
-// Parameters bind only their names. Annotations and defaults are evaluated
-// outside the body, so never walk their identifiers as local declarations.
-static void parameter_names(TSNode parameters) {
-  bool first = true;
-  TSTreeCursor params = ts_tree_cursor_new(parameters);
-  if (ts_tree_cursor_goto_first_child(&params))
-    do {
-      TSNode param = ts_tree_cursor_current_node(&params);
-      if (!ts_node_is_named(param) || ts_node_is_extra(param))
-        continue;
-      if (is(param, "typed_default_parameter") ||
-          is(param, "default_parameter"))
-        param = field(param, "name");
-      else if (is(param, "typed_parameter"))
-        param = ts_node_named_child(param, 0);
-      bool splat = is(param, "list_splat_pattern") ||
-                   is(param, "dictionary_splat_pattern");
-      if (splat)
-        param = ts_node_named_child(param, 0);
-      if (is(param, "identifier"))
-        printf("@%u 1 0 parameter %s %u %u\n", depth,
-               first && !splat ? "first" : "-", ts_node_start_byte(param),
-               ts_node_end_byte(param));
-      first = false;
-    } while (ts_tree_cursor_goto_next_sibling(&params));
-  ts_tree_cursor_delete(&params);
-}
-
 // Only transfer positions, never arbitrary Python source in the line protocol.
 // The host resolves these spans against its immutable snapshot.
-void sg_fact(void) {
+void sg_fact(bool repeated, bool first_clause) {
   if (!facts)
     return;
   TSNode text = node;
@@ -456,10 +502,8 @@ void sg_fact(void) {
              ts_node_end_byte(lhs));
     }
   }
-  if (!strcmp(role, "parameters")) {
-    parameter_names(node);
-    kind = "omit";
-  } else if (!strcmp(role, "return_type") || !strcmp(role, "type_parameters"))
+  if (!strcmp(role, "parameters") || !strcmp(role, "return_type") ||
+      !strcmp(role, "type_parameters"))
     kind = "omit";
   else if (!strcmp(role, "alias"))
     kind = "bind";
@@ -470,6 +514,7 @@ void sg_fact(void) {
       kind = "coroutine";
     text = field(node, "name");
   } else if (is(node, "call")) {
+    role = repeated ? "repeated" : "once";
     text = field(node, "function");
     if (!is(text, "identifier"))
       kind = "dynamic";
@@ -479,11 +524,15 @@ void sg_fact(void) {
     kind = "await";
   else if (is(node, "block") || is(node, "else_clause"))
     kind = "region";
-  else if (is(node, "lambda") || is(node, "decorated_definition") ||
-           is(node, "generator_expression") || is(node, "list_comprehension") ||
-           is(node, "set_comprehension") ||
-           is(node, "dictionary_comprehension"))
+  else if (is(node, "lambda") || is(node, "decorated_definition"))
     kind = "skip";
+  else if (is(node, "generator_expression"))
+    kind = "generator";
+  else if (is(node, "list_comprehension") || is(node, "set_comprehension") ||
+           is(node, "dictionary_comprehension"))
+    kind = "comprehension";
+  else if (first_clause)
+    kind = "outer_iterable";
   else if (is(node, "global_statement") || is(node, "nonlocal_statement") ||
            is(node, "match_statement") || is(node, "delete_statement") ||
            is(node, "type_alias_statement"))

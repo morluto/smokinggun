@@ -1,4 +1,11 @@
-import {isLoopSetupOrExit, isMembershipOperator, iterationMethods} from "./loop-context.js";
+import {
+  isPythonComprehension,
+  visitComprehension,
+  isDeferredPythonBody,
+  isLoopSetupOrExit,
+  isMembershipOperator,
+  iterationMethods,
+} from "./loop-context.js";
 import type {Node} from "web-tree-sitter";
 import {inspectWithTreeSitter, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
 import {structuralFinding} from "./structural-finding.js";
@@ -44,6 +51,7 @@ export async function scanWithTreeSitter(
 function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
   const findings: FindingV2[] = [];
   const seen = new Set<string>();
+  const python = /\.py$/i.test(path);
   const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
   const visit = (node: Node, depth: number, decoratorDepth = depth): void => {
     const loopDepth = javascript && functionTypes.has(node.type) ? functionDepth(node, depth) : depth;
@@ -71,8 +79,16 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
         }
       }
     }
+    if (python && isPythonComprehension(node.type)) {
+      visitComprehension(node, depth, (child, childDepth, _outer, nested) => {
+        if (nested) add(structuralFinding(path, child.startPosition.row + 1, "nested-or-callback-loop"));
+        visit(child, childDepth);
+      });
+      return;
+    }
     for (const [index, child] of node.namedChildren.entries()) {
-      if (child.type === "decorator") visit(child, decoratorDepth);
+      if (python && isDeferredPythonBody(node, index)) visit(child, 0);
+      else if (child.type === "decorator") visit(child, decoratorDepth);
       else if (child.type === "formal_parameters") visit(child, loopDepth, depth);
       else if (node.type === "formal_parameters") visit(child, loopDepth, decoratorDepth);
       else if (child.type === "computed_property_name") visit(child, depth);

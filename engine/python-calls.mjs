@@ -51,6 +51,9 @@ function collect(path, source, facts, witness) {
     while (stack.at(-1).depth >= depth || stack.at(-1).end <= Number(start)) stack.pop();
     const parent = stack.at(-1);
     if (parent.skip) continue;
+    // A generator evaluates its first iterable immediately. Do not inherit
+    // facts from its deferred body, including nested comprehensions.
+    if (parent.generator && (depth !== parent.depth + 1 || (kind !== "outer_iterable" && kind !== "local"))) continue;
     const {scope} = parent;
     const text = () => bytes.toString("utf8", Number(start), Number(end));
     const location = () => point(Number(row), Number(col));
@@ -74,12 +77,20 @@ function collect(path, source, facts, witness) {
       else block(scope, text());
       continue;
     }
+    if (kind === "local") {
+      parent.locals.names.add(text());
+      continue;
+    }
     if (nodeEnd === undefined) throw new Error("Missing Python node boundary. Rebuild the native worker.");
-    const repeated =
-      parent.repeated || (parent.loop && depth === parent.depth + 1 && (role === "body" || role === "condition"));
-    const frame = {depth, end: Number(nodeEnd), scope, repeated};
+    const locals = kind === "outer_iterable" ? parent.locals.parent : parent.locals;
+    const frame = {depth, end: Number(nodeEnd), scope, locals};
     stack.push(frame);
-    if (kind === "omit") frame.skip = true;
+    if (kind === "generator" || kind === "comprehension") {
+      frame.generator = kind === "generator";
+      frame.locals = {parent: locals, names: new Set()};
+      if (!frame.generator && scope !== module && !witness.has(scope))
+        witness.set(scope, {operation: "loop", sink: location()});
+    } else if (kind === "omit") frame.skip = true;
     else if (kind === "await") frame.awaiting = true;
     else if (kind === "class") {
       const header = /^class\s+(\w+)\s*(?:\(\s*(\w*)\s*\))?\s*:\s*$/.exec(text());
@@ -99,7 +110,6 @@ function collect(path, source, facts, witness) {
       bind(scope, name, supported ? fn : undefined);
       if (!supported) frame.skip = true;
       frame.scope = fn;
-      frame.repeated = false;
     } else if (kind === "bind") {
       if (scope.cls && /\bself\b/.test(text())) scope.rebound = true;
       block(scope, text());
@@ -117,16 +127,26 @@ function collect(path, source, facts, witness) {
       frame.skip = true;
     } else if (kind === "opaque" || kind === "yield") scope.opaque = true;
     else if (kind === "call" || kind === "dynamic") {
+      if (role !== "once" && role !== "repeated")
+        throw new Error("Missing Python call context. Rebuild the native worker.");
+      const callee = text();
+      const receiver = kind === "call" ? callee : "self";
+      let hidden = false;
+      for (let current = locals; current; current = current.parent) {
+        if (current.names.has(receiver)) {
+          hidden = true;
+          break;
+        }
+      }
       module.calls.push({
         scope,
         awaited: parent.awaiting && depth === parent.depth + 1,
-        name: kind === "call" ? text() : undefined,
-        method: kind === "dynamic" ? /^self\.(\w+)$/.exec(text())?.[1] : undefined,
+        name: !hidden && kind === "call" ? callee : undefined,
+        method: !hidden && kind === "dynamic" ? /^self\.(\w+)$/.exec(callee)?.[1] : undefined,
         call: location(),
-        repeated,
+        repeated: role === "repeated",
       });
     } else if (kind === "loop" || kind === "membership") {
-      frame.loop = kind === "loop";
       if (scope !== module && !witness.has(scope)) {
         if (kind === "membership") lookups.push({scope, operand: text(), sink: location()});
         else witness.set(scope, {operation: kind, sink: location()});

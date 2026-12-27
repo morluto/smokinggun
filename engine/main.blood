@@ -1,7 +1,8 @@
 namespace hotspots
 
 extern service Tree {
-    fn fact() = "sg_fact"
+    fn fact(repeated: bool, first_clause: bool) = "sg_fact"
+    fn local(first: bool) -> std.ffi.CStr = "sg_local"
     fn python() -> bool = "sg_python"
     fn name() -> std.ffi.CStr = "sg_name"
     fn rhs() -> std.ffi.CStr = "sg_rhs"
@@ -70,7 +71,7 @@ struct Frame { repeated: bool, iterative: bool, outer: bool, decorator: bool, pa
 fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
     let js = Tree.js()
     let python = Tree.python()
-    let flow = Flow {scopes: [Map.new()],scope_depths:[],pending:[]}
+    let flow = Flow {scopes: [Scope {values:Map.new()}],scope_depths:[],pending:[]}
     let states: Vec<PythonFrame> = [PythonFrame {}]
     let stack: Vec<Frame> = [Frame { repeated: false, iterative: false, outer: false, decorator: false, parameters: false, generator: false }]
     loop {
@@ -88,8 +89,16 @@ fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
             if owner != "()" { repeated = iterates(owner) }
         }
         if python {
-            Tree.fact()
-            let state = python_step(mut flow, states[depth-1], depth, k, repeated)?
+            let context = states[depth-1]
+            let first = context.comprehension && k == "for_in_clause" && !context.seen_clause
+            if first { states[depth-1].seen_clause = true }
+            if context.deferred && Tree.field().to_str()? == "body" { repeated = false }
+            if context.comprehension {
+                if !first { repeated = true }
+                if k == "for_in_clause" && repeated && !(first && context.lazy) { Tree.emit(1) }
+            }
+            Tree.fact(repeated, first)
+            let state = python_step(mut flow, context, depth, k, repeated, first)?
             if depth == states.len() { states.push(state) } else { states[depth] = state }
         }
         let iterative = is_loop(k)

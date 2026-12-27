@@ -1,4 +1,10 @@
-import {isLoopSetupOrExit, isMembershipOperator} from "./loop-context.js";
+import {
+  isPythonComprehension,
+  visitComprehension,
+  isDeferredPythonBody,
+  isLoopSetupOrExit,
+  isMembershipOperator,
+} from "./loop-context.js";
 import {inspectWithTreeSitter, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
 import {makeFinding} from "./structural-finding.js";
 import type {FindingV2, ProblemV1} from "../protocol/index.js";
@@ -50,6 +56,18 @@ export async function scanPythonSemantic(
             }
           }
         }
+        if (isPythonComprehension(node.type)) {
+          const scope: FlowEnvironment = {parent: environment, values: new Map()};
+          for (const clause of node.namedChildren) {
+            if (clause.type !== "for_in_clause") continue;
+            const target = clause.childForFieldName("left");
+            if (target) bindLocalTarget(target, scope);
+          }
+          visitComprehension(node, loopDepth, (child, depth, outer) =>
+            visit(child, depth, outer ? environment : scope),
+          );
+          return;
+        }
         const createsScope = isLexicalScope(node.type);
         const nestedEnvironment = createsScope ? {parent: environment, values: new Map()} : environment;
         for (const [index, child] of node.namedChildren.entries()) {
@@ -57,7 +75,19 @@ export async function scanPythonSemantic(
           const childEnvironment = isFlowBlock(node.type, child.type)
             ? cloneEnvironment(nestedEnvironment)
             : nestedEnvironment;
-          visit(child, depth, childEnvironment);
+          const deferred = isDeferredPythonBody(node, index);
+          if (deferred) {
+            for (const parameter of node.childForFieldName("parameters")?.namedChildren ?? []) {
+              const target =
+                parameter.childForFieldName("name") ??
+                (parameter.type === "typed_parameter" ? parameter.namedChild(0) : parameter);
+              if (target) bindLocalTarget(target, childEnvironment);
+            }
+          } else if (node.type === "for_statement" && node.fieldNameForNamedChild(index) === "body") {
+            const target = node.childForFieldName("left");
+            if (target) bindLocalTarget(target, childEnvironment);
+          }
+          visit(child, deferred ? 0 : depth, childEnvironment);
         }
       };
       visit(root, 0, {values: new Map()});
@@ -139,6 +169,12 @@ function cloneEnvironment(environment: FlowEnvironment): FlowEnvironment {
     ...(environment.parent === undefined ? {} : {parent: environment.parent}),
     values: new Map(environment.values),
   };
+}
+
+function bindLocalTarget(node: import("web-tree-sitter").Node, scope: FlowEnvironment): void {
+  if (node.type === "attribute" || node.type === "subscript") return;
+  if (node.type === "identifier") scope.values.set(node.text, "unknown");
+  else for (const child of node.namedChildren) bindLocalTarget(child, scope);
 }
 
 function bindAssignment(

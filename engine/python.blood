@@ -3,13 +3,19 @@ namespace hotspots
 // A separate overlay for each Python scope or flow block. A read walks
 // outward, so branching never has to copy the entire visible environment.
 struct Binding { scope:u64, depth: u64, name: str, kind: u32 }
+struct Scope { values: Map<str,u32>, visible: bool = true }
 struct Flow {
-    scopes: Vec<Map<str,u32>>
+    scopes: Vec<Scope>
     scope_depths: Vec<u64>
     pending: Vec<Binding>
 }
 @derive(Copy)
 struct PythonFrame {
+    deferred: bool = false
+    for_scope: bool = false
+    comprehension: bool = false
+    seen_clause: bool = false
+    lazy: bool = false
     block_scope: bool = false
     assignment: bool = false
     rhs: u32 = 0
@@ -28,22 +34,27 @@ fn lookup(flow: Flow, name: str) -> u32 {
     let i = flow.scopes.len()
     while i > 0 {
         i -= 1
-        if flow.scopes[i].lookup_str(name) is .Some(value) { return value }
+        if !flow.scopes[i].visible { continue }
+        if flow.scopes[i].values.lookup_str(name) is .Some(value) { return value }
     }
     0
 }
 
-fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repeated: bool) -> PythonFrame needs { Tree } fails { std.Malformed, std.NotFound } {
+fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repeated: bool, first: bool) -> PythonFrame needs { Tree } fails { std.Malformed, std.NotFound } {
     // Commit assignments only after visiting their RHS, innermost first.
     while flow.pending.len() > 0 && flow.pending[flow.pending.len()-1].depth >= depth {
         let binding = flow.pending.pop()?
-        flow.scopes[binding.scope].insert(binding.name,binding.kind)
+        flow.scopes[binding.scope].values.insert(binding.name,binding.kind)
     }
     while flow.scope_depths.len() > 0 && flow.scope_depths[flow.scope_depths.len()-1] >= depth {
         let _ = flow.scopes.pop()?
         let _ = flow.scope_depths.pop()?
     }
     let state = PythonFrame {}
+    state.deferred = kind == "function_definition" || kind == "lambda"
+    state.for_scope = kind == "for_statement"
+    state.lazy = kind == "generator_expression"
+    state.comprehension = state.lazy || kind == "list_comprehension" || kind == "set_comprehension" || kind == "dictionary_comprehension"
     if parent.assignment || parent.skip {
         let field = Tree.field().to_str()?
         if parent.skip || field != "right" {
@@ -60,12 +71,27 @@ fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repea
         state.assignment=true
         state.rhs=collection(Tree.rhs().to_str()?)
     }
-    if kind == "function_definition" || kind == "lambda" || kind == "class_definition" ||
+    // Only the first iterable sees the enclosing bindings. Results, filters
+    // and subsequent clauses see the comprehension's own targets.
+    if parent.comprehension { flow.scopes[flow.scopes.len()-1].visible = !first }
+    if parent.deferred || parent.for_scope {
+        flow.scopes[flow.scopes.len()-1].visible = Tree.field().to_str()? == "body"
+    }
+    let binds = state.comprehension || state.deferred || state.for_scope
+    if binds || kind == "class_definition" ||
         (parent.block_scope && kind == "block") {
-        flow.scopes.push(Map.new())
+        let scope = Scope {values:Map.new()}
+        if binds {
+            let name = Tree.local(true).to_str()?
+            while name != "" {
+                scope.values.insert(name, 0)
+                name = Tree.local(false).to_str()?
+            }
+        }
+        flow.scopes.push(scope)
         flow.scope_depths.push(depth)
     }
-    state.block_scope=kind=="if_statement" || kind=="for_statement" || kind=="while_statement" ||
+    state.block_scope=kind=="if_statement" || kind=="while_statement" ||
         kind=="try_statement" || kind=="with_statement" || kind=="match_statement"
     if repeated && kind=="comparison_operator" {
         for i in 0u32..Tree.arity() {
