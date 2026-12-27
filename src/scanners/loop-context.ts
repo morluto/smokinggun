@@ -77,10 +77,21 @@ export function isPythonCallableBody(node: Node, index: number): boolean {
 
 export function isInvokedLambda(node: Node): boolean {
   if (node.type !== "lambda") return false;
+  const body = node.childForFieldName("body");
   let parent = node.parent;
   while (parent?.type === "parenthesized_expression") {
     node = parent;
     parent = node.parent;
   }
-  return parent?.type === "call" && parent.childForFieldName("function")?.id === node.id;
+  if (!body || parent?.type !== "call" || parent.childForFieldName("function")?.id !== node.id) return false;
+  const pending = [body];
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current) break;
+    if (current.type === "yield") return false;
+    for (const [i, child] of current.namedChildren.entries()) {
+      if (current.fieldNameForNamedChild(i) !== "body") pending.push(child);
+    }
+  }
+  return true;
 }

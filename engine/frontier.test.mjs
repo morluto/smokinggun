@@ -129,11 +129,16 @@ test("Python repeats comprehension work, excludes setup, and defers callable bod
     "    (lambda: sorted)()",
     "[0 for destinations[x in seq] in rows]",
     "[None for obj[sorted(xs)[0]] in rows]",
+    "for row in rows:",
+    "    (lambda: (yield sorted(row)))()",
+    "    (lambda: (row in seq, (yield from items)))()",
+    "    (lambda: (sorted(row), lambda: (yield row)))()",
+    "    (lambda x=sorted(row): (yield x))()",
   ].join("\n");
   const {results, python} = await session.update([{path, source}]);
   const lines = (findings, rule) => findings.filter((f) => !rule || f.ruleId === rule).map((f) => f.location.startLine);
   assert.deepEqual(lines(results[0].findings, "membership-in-loop"), [3, 4, 5, 6, 7, 13, 14, 16, 19]);
-  assert.deepEqual(lines(results[0].findings, "sort-in-loop"), [4, 5, 9, 11, 12, 15, 20]);
+  assert.deepEqual(lines(results[0].findings, "sort-in-loop"), [4, 5, 9, 11, 12, 15, 20, 24, 25]);
   assert.deepEqual(lines(results[0].findings, "nested-or-callback-loop"), [5, 13]);
   assert.deepEqual(lines(python.get(path).findings), [3, 4, 5, 6, 7, 13, 16, 19]);
   assert.deepEqual(results[0], await scanWithTreeSitter(path, source));
@@ -156,6 +161,15 @@ test("Python loop targets and parameters shadow indexed collections only inside 
     "        if y in keys: pass",
     "    for obj.keys in row:",
     "        if row in keys: pass",
+    "for key in keys:",
+    "    keys = set()",
+    "else:",
+    "    keys = []",
+    "    for x in xs:",
+    "        if x in keys: pass",
+    "    keys = set()",
+    "    for x in xs:",
+    "        if x in keys: pass",
   ].join("\n");
   const {python} = await session.update([{path, source}]);
   const result = python.get(path);
@@ -166,6 +180,7 @@ test("Python loop targets and parameters shadow indexed collections only inside 
       [6, "candidate"],
       [7, "candidate"],
       [9, "candidate"],
+      [17, "type-informed"],
     ],
   );
   assert.deepEqual(result, await scanPythonSemantic(path, source));

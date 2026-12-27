@@ -83,7 +83,8 @@ fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repea
         flow.scopes[flow.scopes.len()-1].visible = Tree.field().to_str()? == "body"
     }
     let binds = state.comprehension || state.callable || state.for_scope
-    if binds || kind == "class_definition" ||
+    // The alternative has its own visible writes, separate from the body.
+    if binds || kind == "class_definition" || (parent.for_scope && kind == "else_clause") ||
         (parent.block_scope && kind == "block") {
         let scope = Scope {values:Map.new()}
         if binds {

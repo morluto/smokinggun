@@ -332,6 +332,33 @@ done:
   return result;
 }
 
+// Invoking a generator lambda only constructs a generator. A nested
+// lambda's body has its own yields, but its defaults run in this scope.
+static bool generator_lambda(void) {
+  TSNode body = field(node, "body");
+  if (ts_node_is_null(body))
+    return false;
+  TSTreeCursor walk = ts_tree_cursor_new(body);
+  bool found = false;
+  for (;;) {
+    TSNode item = ts_tree_cursor_current_node(&walk);
+    if (is(item, "yield")) {
+      found = true;
+      break;
+    }
+    const char *role = ts_tree_cursor_current_field_name(&walk);
+    if ((!role || strcmp(role, "body")) && ts_tree_cursor_goto_first_child(&walk))
+      continue;
+    while (!ts_tree_cursor_goto_next_sibling(&walk)) {
+      if (!ts_tree_cursor_goto_parent(&walk))
+        goto done;
+    }
+  }
+done:
+  ts_tree_cursor_delete(&walk);
+  return found;
+}
+
 const char *sg_callback(void) {
   TSNode expression = node, parent = ts_node_parent(node);
   while (wrapper(parent)) {
@@ -339,7 +366,8 @@ const char *sg_callback(void) {
     parent = ts_node_parent(parent);
   }
   if (python)
-    return is(parent, "call") && ts_node_eq(field(parent, "function"), expression)
+    return is(parent, "call") && ts_node_eq(field(parent, "function"), expression) &&
+                   !generator_lambda()
                ? "()"
                : "";
   if (is(parent, "member_expression")) {

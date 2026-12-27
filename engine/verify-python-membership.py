@@ -41,8 +41,21 @@ class Regions(ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
+    @staticmethod
+    def contains_yield(body):
+        pending = [body]
+        while pending:
+            current = pending.pop()
+            if isinstance(current, (ast.Yield, ast.YieldFrom)):
+                return True
+            if isinstance(current, ast.Lambda):
+                pending.append(current.args)
+            else:
+                pending.extend(ast.iter_child_nodes(current))
+        return False
+
     def visit_Call(self, node):
-        if isinstance(node.func, ast.Lambda):
+        if isinstance(node.func, ast.Lambda) and not self.contains_yield(node.func.body):
             self.within(self.repeated, node.func.args, node.func.body, *node.args, *node.keywords)
         else:
             self.generic_visit(node)

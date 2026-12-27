@@ -157,6 +157,7 @@ function isLexicalScope(type: string): boolean {
 }
 
 function isFlowBlock(parentType: string, childType: string): boolean {
+  if (parentType === "for_statement" && childType === "else_clause") return true;
   return (
     childType === "block" &&
     ["if_statement", "for_statement", "while_statement", "try_statement", "with_statement", "match_statement"].includes(
