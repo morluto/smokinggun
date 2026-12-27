@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": ["fixtures/**"],
+  "entry": ["engine/{benchmark,test,edits.test,scan,check-reports}.mjs"],
+  "ignore": ["fixtures/**", "engine/build/**"],
   "ignoreDependencies": ["verdaccio"]
 }

@@ -1,7 +1,7 @@
 import {isLoopSetupOrExit, isMembershipOperator, iterationMethods} from "./loop-context.js";
 import type {Node} from "web-tree-sitter";
 import {inspectWithTreeSitter, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
-import {makeFinding} from "./structural-finding.js";
+import {structuralFinding} from "./structural-finding.js";
 import type {FindingV2} from "../protocol/index.js";
 
 const loopTypes = new Set([
@@ -48,58 +48,17 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
   const visit = (node: Node, depth: number): void => {
     const loopDepth = javascript && functionTypes.has(node.type) ? functionDepth(node, depth) : depth;
     const isLoop = loopTypes.has(node.type);
-    if (loopDepth > 0 && isLoop)
-      add(
-        makeFinding(
-          path,
-          node.startPosition.row + 1,
-          "nested-or-callback-loop",
-          "medium",
-          "Tree-sitter found an iterative region inside another iterative region.",
-          "Check whether indexing, grouping, batching, or a single-pass algorithm can remove repeated scans.",
-          ["input bounds, runtime frequency, and dependency between the iterations are unknown"],
-        ),
-      );
+    if (loopDepth > 0 && isLoop) add(structuralFinding(path, node.startPosition.row + 1, "nested-or-callback-loop"));
     if (loopDepth > 0) {
       if (callTypes.has(node.type)) {
         const callee = findCalleeName(node);
         if (callee !== undefined) {
           if (isSortMethod(callee)) {
-            add(
-              makeFinding(
-                path,
-                node.startPosition.row + 1,
-                "sort-in-loop",
-                "high",
-                "Tree-sitter found sorting inside iterative code.",
-                "Move sorting out of the loop or use a heap/binary-search strategy if intermediate order is needed.",
-                ["sort cost depends on collection size"],
-              ),
-            );
+            add(structuralFinding(path, node.startPosition.row + 1, "sort-in-loop"));
           } else if (isTransformMethod(callee)) {
-            add(
-              makeFinding(
-                path,
-                node.startPosition.row + 1,
-                "repeated-scan",
-                "medium",
-                "Tree-sitter found a collection transform inside iterative code.",
-                "Consider precomputing an index/grouping or combining passes.",
-                ["the transform may traverse a collection once per enclosing iteration"],
-              ),
-            );
+            add(structuralFinding(path, node.startPosition.row + 1, "repeated-scan"));
           } else if (isMembershipMethod(callee)) {
-            add(
-              makeFinding(
-                path,
-                node.startPosition.row + 1,
-                "membership-in-loop",
-                "medium",
-                "Tree-sitter found a membership or search operation inside iterative code.",
-                "Consider a Set/Map or precomputed lookup if equality and ordering semantics allow it.",
-                ["the right-hand collection type and size are unknown"],
-              ),
-            );
+            add(structuralFinding(path, node.startPosition.row + 1, "membership-in-loop"));
           }
         }
       } else if (
@@ -108,17 +67,7 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
         node.type === "binary_expression_inner"
       ) {
         if (node.children.some(isMembershipOperator)) {
-          add(
-            makeFinding(
-              path,
-              node.startPosition.row + 1,
-              "membership-in-loop",
-              "medium",
-              "Tree-sitter found a membership or search operation inside iterative code.",
-              "Consider a Set/Map or precomputed lookup if equality and ordering semantics allow it.",
-              ["the right-hand collection type and size are unknown"],
-            ),
-          );
+          add(structuralFinding(path, node.startPosition.row + 1, "membership-in-loop"));
         }
       }
     }
