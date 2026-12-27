@@ -4,7 +4,8 @@ import {execa} from "execa";
 import {z} from "zod";
 import {BaseCommand, globalFlags} from "../cli/base-command.js";
 import {printResult} from "../cli/command-output.js";
-import {probeTreeSitter} from "../parsers/tree-sitter-runtime.js";
+import type {ParserCapability} from "../parsers/tree-sitter-runtime.js";
+import {scanBloodBatch} from "../scan/blood.js";
 import {toolIdentity} from "../tool-identity.js";
 import {listScanners} from "../scanners/registry.js";
 
@@ -19,7 +20,7 @@ export default class Doctor extends BaseCommand {
     const parsed = await this.parse(Doctor);
     const context = await this.context(parsed.flags);
     const lock = await readFile(new URL("../../grammar.lock.json", import.meta.url), "utf8").catch(() => "{}");
-    const treeSitter = await probeTreeSitter();
+    const treeSitter = await probeBlood(context.signal);
     const registry = parsed.flags["check-updates"]
       ? await checkRegistry(context.config.cwd, context.signal)
       : {state: "not-requested" as const};
@@ -80,5 +81,25 @@ async function checkRegistry(cwd: string, signal: AbortSignal): Promise<Registry
     };
   } catch {
     return {state: "unavailable"};
+  }
+}
+
+async function probeBlood(signal: AbortSignal): Promise<ParserCapability> {
+  const extensions = ["c", "cs", "cpp", "go", "java", "js", "kt", "php", "py", "rb", "rs", "swift", "tsx", "ts"];
+  try {
+    const results = await scanBloodBatch(
+      extensions.map((ext) => ({path: "probe." + ext, source: ""})),
+      signal,
+    );
+    const languages = Array.from(results.values(), (result) => result.coverage.language);
+    return {runtime: "available", grammars: "available", languages};
+  } catch (cause) {
+    signal.throwIfAborted();
+    return {
+      runtime: "unavailable",
+      grammars: "unavailable",
+      languages: [],
+      reason: cause instanceof Error ? cause.message : "Blood worker failed to load.",
+    };
   }
 }

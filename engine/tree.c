@@ -66,8 +66,26 @@ static void release(Document *doc) {
   *doc = (Document){0};
 }
 
+#ifdef __wasm__
+// The portable worker receives only the captured input. No filesystem or
+// stdio imports are needed to scan, and no path is passed to the parser.
+#define HOST(symbol) __attribute__((import_module("scan"), import_name(symbol)))
+HOST("next") extern int32_t next_file(char *name);
+HOST("copy") extern void copy_source(char *out);
+HOST("record") extern void record(unsigned rule, unsigned line);
+#endif
+
 int32_t sg_read(void) {
-  char line[96], name[32];
+  char name[32];
+#ifdef __wasm__
+  int32_t size = next_file(name);
+  if (size < 0)
+    return 0;
+  unsigned length = size, slot = 0, start = 0, end = UINT32_MAX, collect = 0;
+  if (length > MAX_INPUT)
+    return -1;
+#else
+  char line[96];
   unsigned slot, start, end, length, collect = 0;
   if (!fgets(line, sizeof line, stdin))
     return feof(stdin) ? 0 : -1;
@@ -75,6 +93,7 @@ int32_t sg_read(void) {
              &collect) < 5 ||
       slot > SLOTS || length > MAX_INPUT)
     return -1;
+#endif
   const TSLanguage *lang = language(name);
   if (!parser)
     parser = ts_parser_new();
@@ -98,8 +117,14 @@ int32_t sg_read(void) {
                              : MAX_INPUT))
     return -1;
   source = malloc((size_t)total + 1);
-  if (!source || fread(source + start, 1, length, stdin) != length)
+  if (!source)
     return -1;
+#ifdef __wasm__
+  copy_source(source);
+#else
+  if (fread(source + start, 1, length, stdin) != length)
+    return -1;
+#endif
   source[total] = 0;
   if (incremental) {
     memcpy(source, current->bytes, start);
@@ -133,8 +158,12 @@ void sg_finish(int32_t status) {
   ts_tree_cursor_delete(&cursor);
   if (current == documents)
     release(current);
+#ifdef __wasm__
+  record(0, status);
+#else
   printf("=%d %d\n", status, incremental);
   fflush(stdout);
+#endif
 }
 
 void sg_close(void) {
@@ -174,7 +203,11 @@ const char *sg_field(void) {
 }
 bool sg_js(void) { return js; }
 void sg_emit(uint32_t rule) {
+#ifdef __wasm__
+  record(rule, ts_node_start_point(node).row + 1);
+#else
   printf("%u %u\n", rule, ts_node_start_point(node).row + 1);
+#endif
 }
 
 static TSNode field(TSNode n, const char *key) {

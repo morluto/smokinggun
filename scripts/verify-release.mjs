@@ -7,6 +7,13 @@ const run = promisify(execFile);
 const packageJson = JSON.parse(await readFile("package.json", "utf8"));
 const grammarLock = JSON.parse(await readFile("grammar.lock.json", "utf8"));
 const failures = [];
+const worker = JSON.parse(await readFile("engine/blood.lock.json", "utf8"));
+const digest = (input) => createHash("sha256").update(input).digest("hex");
+if (digest(await readFile("engine/worker.wasm.br")) !== worker.sha256) failures.push("Blood worker digest mismatch");
+for (const [path, sha] of Object.entries(worker.inputs)) {
+  const text = await readFile("engine/" + path, "utf8");
+  if (digest(text.replaceAll("\r\n", "\n")) !== sha) failures.push("Rebuild the Blood worker after changing " + path);
+}
 
 if (packageJson.name !== "smokinggun") failures.push("package name is not smokinggun");
 if (Object.keys(packageJson.bin ?? {}).join(",") !== "smokinggun")
@@ -42,6 +49,11 @@ if (pack !== undefined) {
   for (const required of [
     "dist/bin/smokinggun.js",
     "grammar.lock.json",
+    "engine/portable.mjs",
+    "engine/load-worker.mjs",
+    "engine/blood.lock.json",
+    "engine/worker.wasm.br",
+    "engine/THIRD-PARTY-NOTICES.txt",
     "skills/smokinggun/SKILL.md",
     ...schemaFiles.map((file) => `schemas/${file}`),
   ]) {

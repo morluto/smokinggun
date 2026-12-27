@@ -10,12 +10,12 @@ let previous = new Map(),
 parentPort.on("message", async (groups) => {
   const next = new Map();
   const results = [];
-  for (const {files, python} of groups) {
+  for (const {files, python, retain} of groups) {
     if (!python) javascriptCalls ??= (await import("./calls.mjs")).javascriptCalls;
-    const inputs = files.map((file) => {
+    const inputs = files.map((file, index) => {
       const input = typeof file === "string" ? previous.get(file) : python ? preparePythonModule(file) : file;
       if (!input) throw new Error("Missing call worker input: " + file);
-      next.set(input.path, input);
+      if (index < retain) next.set(input.path, input);
       return input;
     });
     results.push(analyzeGroup({python, files: inputs}));

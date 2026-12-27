@@ -1,3 +1,48 @@
+# Blood in the installed scanner
+
+[Raw timings, checkout revisions and report digests](portable.json) compare the default repository scanner against [fd37a33](https://github.com/morluto/smokinggun/commit/fd37a33aca8ebc8ae6c317284f43cbed37ba42ce). Each process measures one scan of the runtime profile with the structural and Python scanners selected. This includes discovery, source capture, analysis and report generation. It excludes CLI startup, JS/TS type checking and the optional call graph.
+
+| Checkout | Files discovered | Findings | Previous ms | Blood ms | Previous peak MiB | Blood peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TypeScript 5.9.3 | 837 | 1,382 | 16,047 | 8,035 | 969 | 807 |
+| Vite | 1,255 | 272 | 2,303 | 1,718 | 199 | 346 |
+| pandas | 422 | 742 | 7,341 | 2,095 | 456 | 597 |
+| ESLint | 454 | 212 | 1,874 | 1,187 | 168 | 297 |
+| Django | 933 | 1,223 | 6,123 | 2,340 | 204 | 323 |
+| VS Code | 10,572 | 9,542 | 53,720 | 24,721 | 659 | 849 |
+
+The complete serialized results matched after removing only report.timings. These are single runs on a shared Linux host, Node 24.24.0, each in a fresh process with the reference first. Filesystem caching and host load can affect timings. RSS includes the host and threads. The portable build used more peak memory in five of these six runs. At most two threads receive up to 8 MiB of source each, except a single larger file. This limits extra source copies. It does not cap tree or compiler memory.
+
+## Swift file order
+
+The previous scanner returned one nested-loop finding on the first input and zero on the third, identical input. It reported the third parse as partial. The middle file is valid Swift with a raw string interpolation.
+
+```swift
+// first.swift and last.swift
+let z = #filePath
+for x in xs { for y in ys {} }
+
+// raw.swift
+let y = #"a \#(x)"#
+```
+
+The pinned external scanner requests zero elements when allocating its state and leaves the previous raw-string state untouched on empty deserialization. Both Blood builds patch a build-local copy. In the SwiftSyntax checkout, 54 files that had been partial became complete. All 85 old findings remained. All 55 additional findings came from those 54 files. Replaying **every one of the 462 inputs** in its own reference process produced the same full result digest as portable and native Blood, including the remaining partial coverage. This check used V8's baseline compiler on both sides because optimizing the old Swift grammar exhausted the available memory. The isolated run includes child startup and is only a correctness check. Its RSS measures the parent alone.
+
+## Python edit retention
+
+The native call worker used to discard all 390 Python inputs when the pandas graph exceeded 8 MiB. After retaining a bounded prefix, each of three edits sent 81 files (about 1.88 MB of source) instead of 390 (10.19 MB). Both builds re-resolved all 390 files and parsed only the edited one. Median update time fell from 423 to 99 ms. Peak host RSS was 373,088 and 367,076 KiB. The initial graph took 901 and 1,296 ms respectively. All five ordered output digests matched, including the unchanged refresh and the three edits that alternately add and remove a call to sorted.
+
+## Reproduction
+
+Build both checkouts with pnpm build. Set BASE to the absolute path of the reference checkout. For the edit probe, build both native workers as described in the [engine guide](../README.md). With the pinned target checkouts next to this repository, run from the SmokingGun root.
+
+```sh
+node --max-old-space-size=1024 engine/benchmark-portable.mjs "$BASE" ../TypeScript ../vite ../pandas ../eslint ../django ../vscode
+ISOLATE_REFERENCE=1 node --liftoff-only --max-old-space-size=1024 engine/benchmark-portable.mjs "$BASE" ../swift-syntax
+CALL_SESSION="$BASE/engine/incremental.mjs" node --max-old-space-size=1536 engine/benchmark-reuse.mjs ../pandas pandas/core/algorithms.py 3 > /tmp/pandas-before.json
+CALL_EXPECTED=/tmp/pandas-before.json node --max-old-space-size=1536 engine/benchmark-reuse.mjs ../pandas pandas/core/algorithms.py 3
+```
+
 # Call analysis after a single edit
 
 [Measurements and output digests](call-reuse.json) compare with the merged [Blood engine at 43e75a2](https://github.com/morluto/smokinggun/commit/43e75a2342f938af778fb065b5a571b024234cbb). The optional session API ran on the normal runtime profile in separate Node 24 processes. Times include hashing, native work, graph construction, worker communication and copying results. Discovery, initial structural scanning and verification are outside the timer. No target code ran.

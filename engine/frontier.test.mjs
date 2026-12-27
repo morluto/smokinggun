@@ -711,3 +711,20 @@ test("a scheduled abort interrupts graph construction on a warm structural cache
   assert.equal(result.stats.parses, 0);
   assert.equal(result.hotspots.length, 1);
 });
+
+test("large Python groups reuse bounded inputs and resolve imports across the retained prefix", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const caller = {path: "a.py", source: "from z import walk\nfor x in xs: walk(x)"};
+  const callee = {path: "z.py", source: "def walk(x): return sorted(x)\n#" + "x".repeat(8 * 1024 * 1024)};
+  const run = () => session.update([caller, callee], {calls: true, workers: 1});
+  const before = await run();
+  assert.equal(before.hotspots.length, 1);
+  callee.source = "def walk(x): return x";
+  const removed = await run();
+  assert.deepEqual(removed.hotspots, []);
+  assert.equal(removed.stats.graphTransfers, 1);
+  assert.equal(removed.stats.graphBytes, Buffer.byteLength(callee.source));
+  callee.source = "def walk(x): return sorted(x)";
+  assert.deepEqual((await run()).hotspots, before.hotspots);
+});

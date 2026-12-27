@@ -2,9 +2,7 @@ import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {resolve} from "node:path";
 import {scanTypeScript} from "../dist/scanners/typescript-semantic.js";
-import {parseWithTreeSitter} from "../dist/parsers/tree-sitter-runtime.js";
-import {scanWithTreeSitter} from "../dist/scanners/tree-sitter-structural.js";
-import {scanPythonSemantic} from "../dist/scanners/python-semantic.js";
+import {scanBloodBatch} from "../dist/scan/blood.js";
 
 const root = resolve("fixtures/corpus");
 const cases = JSON.parse(await readFile(resolve(root, "labels.json"), "utf8"));
@@ -14,20 +12,22 @@ const typescript = await scanTypeScript(
   fixtures.map((path) => resolve(root, path)),
 );
 if (typescript.state === "unavailable") throw new Error("Corpus TypeScript analysis unavailable");
+const batch = await scanBloodBatch(
+  await Promise.all(fixtures.map(async (path) => ({path, source: await readFile(resolve(root, path), "utf8")}))),
+);
 const perLanguage = {};
 const perRule = {};
 let truePositives = 0;
 let falsePositives = 0;
 let expectedPositives = 0;
 for (const testCase of cases) {
-  const source = await readFile(resolve(root, testCase.path), "utf8");
-  const treeStructural = await scanWithTreeSitter(testCase.path, source);
+  const treeStructural = batch.get(testCase.path);
   const structural = new Set(treeStructural.findings.map((finding) => finding.ruleId));
   const semantic = new Set(
     typescript.findings.filter((finding) => finding.location.path === testCase.path).map((finding) => finding.ruleId),
   );
   if (testCase.language === "python")
-    for (const finding of (await scanPythonSemantic(testCase.path, source)).findings) semantic.add(finding.ruleId);
+    for (const finding of treeStructural.python.findings) semantic.add(finding.ruleId);
   const expected = new Set([...testCase.expectedStructural, ...testCase.expectedSemantic]);
   const actual = new Set([...structural, ...semantic]);
   const language = (perLanguage[testCase.language] ??= {truePositives: 0, falsePositives: 0, expectedPositives: 0});
@@ -58,9 +58,7 @@ for (const path of [...fixtures, "labels.json"].sort())
     .update("\0")
     .update(await readFile(resolve(root, path)))
     .update("\0");
-const parseResults = await Promise.all(
-  fixtures.map(async (path) => parseWithTreeSitter(path, await readFile(resolve(root, path), "utf8"))),
-);
+const parseResults = fixtures.map((path) => batch.get(path).coverage);
 const precision = truePositives + falsePositives === 0 ? 1 : truePositives / (truePositives + falsePositives);
 const recall = expectedPositives === 0 ? 1 : truePositives / expectedPositives;
 const rates = (metric) => ({

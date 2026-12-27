@@ -1,4 +1,4 @@
-"""Build the experimental worker from pinned parser sources. Run inside engine/."""
+"""Build the native or portable Blood worker from pinned parser sources. Run inside engine/."""
 
 import concurrent.futures
 import json
@@ -39,7 +39,7 @@ def compile_source(item):
             "-O2",
             "-std=gnu11",
             "-I",
-            src.parent,
+            out / "tree-sitter-swift/src" if name == "swift-scanner" else src.parent,
             "-I",
             runtime / "include",
             "-c",
@@ -52,20 +52,56 @@ def compile_source(item):
     return obj
 
 
-with concurrent.futures.ThreadPoolExecutor(4) as pool:
-    list(pool.map(checkout, sources))
-    files = [("runtime", runtime / "src/lib.c")]
+def swift_scanner(path):
+    # The pinned scanner requests zero elements, then reads and writes a
+    # ScannerState. Empty deserialization must also clear raw-string state.
+    # FAKE_TRY_BANG is token 32, beyond a 32-bit int (and a wasm32 long).
+    fixes = {
+        "calloc(0, sizeof(struct ScannerState))": "calloc(1, sizeof(struct ScannerState))",
+        "if (length < 4) {": "if (length < 4) {\n        tree_sitter_swift_external_scanner_reset(payload);",
+        "1UL << FAKE_TRY_BANG": "1ULL << FAKE_TRY_BANG",
+        "1 << suppressor": "1ULL << suppressor",
+    }
+    text = path.read_text()
+    for old, new in fixes.items():
+        if text.count(old) != 1:
+            raise ValueError("Inspect updated Swift scanner before rebuilding")
+        text = text.replace(old, new)
+    patched = out / "swift-scanner.c"
+    patched.write_text(text)
+    return patched
+
+
+def parser_sources():
     for grammar in grammars:
         lang = grammar["language"]
         root = out / Path(grammar["source"]["repository"]).stem
         if lang in ("typescript", "tsx", "php"):
             root /= lang
-        for part in ("parser", "scanner"):
+        for part in ("scanner", "parser"):
             path = root / "src" / (part + ".c")
+            if lang == "swift" and part == "scanner":
+                path = swift_scanner(path)
             if part == "parser" or path.exists():
-                files.append((lang + "-" + part, path))
-    objects = list(pool.map(compile_source, files))
-archive = out / "libparsers.a"
-archive.unlink(missing_ok=True)
-subprocess.run(["ar", "rcs", archive, *objects], check=True)
-subprocess.run(["blood", "build", "-o", "build/worker"], check=True)
+                yield lang + "-" + part, path
+
+
+if __name__ == "__main__":
+    import argparse
+
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--portable", action="store_true")
+    args = cli.parse_args()
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        list(pool.map(checkout, sources))
+        files = [("runtime", runtime / "src/lib.c"), *parser_sources()]
+        if args.portable:
+            from portable import build_portable
+
+            build_portable(files, runtime, out / "wasm")
+        else:
+            objects = list(pool.map(compile_source, files))
+            archive = out / "libparsers.a"
+            archive.unlink(missing_ok=True)
+            subprocess.run(["ar", "rcs", archive, *objects], check=True)
+            subprocess.run(["blood", "build", "-o", "build/worker"], check=True)

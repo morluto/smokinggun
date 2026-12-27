@@ -1,5 +1,5 @@
 import {execFile, spawn} from "node:child_process";
-import {access, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {access, mkdir, mkdtemp, readFile, rename, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createServer} from "node:net";
@@ -101,8 +101,23 @@ try {
     maxBuffer: 1_000_000,
   });
   const doctorValue = JSON.parse(doctor.stdout);
-  if (doctorValue.schemaVersion !== "smokinggun.doctor.v1")
+  if (doctorValue.schemaVersion !== "smokinggun.doctor.v1" || doctorValue.treeSitter.languages.length !== 14)
     throw new Error("packed consumer doctor returned an unexpected document");
+
+  // Replace only this consumer's directory entry, never a shared npm cache inode.
+  const asset = join(consumer, "node_modules", packageJson.name, "engine", "worker.wasm.br");
+  await rename(asset, asset + ".good");
+  try {
+    await writeFile(asset, "broken");
+    const failure = await run(executable, ["scan", ".", "--format", "json"], {cwd: target, env: consumerEnv}).then(
+      () => undefined,
+      (error) => error,
+    );
+    if (!failure?.code || !(failure.stdout + failure.stderr).includes("Blood worker digest mismatch"))
+      throw new Error("corrupt Blood worker did not fail the installed CLI scan");
+  } finally {
+    await rename(asset + ".good", asset);
+  }
 
   const skillText = await readFile(
     join(consumer, "node_modules", packageJson.name, "skills", "smokinggun", "SKILL.md"),

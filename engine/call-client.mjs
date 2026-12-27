@@ -40,19 +40,25 @@ export class CallWorker {
     clearTimeout(this.#timer);
     const next = new WeakSet();
     let bytes = 0;
-    const request = groups.map(({python, files}) => ({
-      python,
-      files: files.map((file) => {
+    // Retain a prefix across groups. A large Python snapshot still needs all
+    // its files in one graph, but the tail need not evict earlier bindings.
+    const request = groups.map(({python, files}) => {
+      let retain = 0;
+      const inputs = files.map((file) => {
         const entry = cache.get(file.path);
-        next.add(entry);
         bytes += entry.bytes;
+        if (bytes <= groupByteLimit) {
+          retain++;
+          next.add(entry);
+        }
         if (!python) this.#compiledBytes += entry.bytes;
         if (this.#known.has(entry)) return file.path;
         stats.graphTransfers++;
         stats.graphBytes += entry.bytes;
         return file;
-      }),
-    }));
+      });
+      return {python, files: inputs, retain};
+    });
     const worker = (this.#worker ??= this.#start());
     worker.ref();
     const abort = () => this.#pending.reject(signal.reason);
@@ -62,9 +68,9 @@ export class CallWorker {
         signal.addEventListener("abort", abort, {once: true});
         worker.postMessage(request);
       });
-      // Keep only the last small request. Also recycle after a partition's
-      // worth of JS/TS recompilation to release accumulated compiler heaps.
-      if (bytes > groupByteLimit || this.#compiledBytes >= groupByteLimit) await this.close();
+      // Also recycle after a partition's worth of JS/TS recompilation to
+      // release accumulated compiler heaps.
+      if (this.#compiledBytes >= groupByteLimit || !request.some((group) => group.retain)) await this.close();
       else {
         this.#known = next;
         worker.unref();

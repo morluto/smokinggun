@@ -1,8 +1,23 @@
 # Blood structural engine
 
-Opt-in prototype for the four structural rules. The installed SmokingGun CLI still defaults to WebAssembly. The Blood worker owns loop context and classifies nesting, sorting, collection transforms, and membership. A C adapter walks Tree-sitter cursors and reads named fields. Node schedules isolated processes, reconstructs findings with the existing protocol code, and maintains the optional incremental session. The same native traversal computes Python membership and optional call facts. The host resolves Python bindings from those facts and uses the TypeScript compiler for JS/TS symbols.
+The installed CLI and repository API run the four structural rules and Python membership analysis in Blood compiled to WebAssembly. The separate native build provides persistent incremental sessions and opt-in call-chain analysis. The Blood worker owns loop context and classifies nesting, sorting, collection transforms, and membership. A C adapter walks Tree-sitter cursors and reads named fields. Node schedules isolated workers and reconstructs findings with the existing protocol code. The same native traversal computes Python membership and optional call facts. The host resolves Python bindings from those facts and uses the TypeScript compiler for JS/TS symbols.
 
-## Build and run
+## Packaged worker
+
+The portable and native builds share main.blood, python.blood and tree.c. The portable worker imports only captured input and result callbacks. Unexpected WASI operations throw. The host verifies the compressed worker digest before compiling it once per process. Each thread gets a separate instance. Up to two threads consume chunks of at most 8 MiB of source, with larger files processed alone. Results return in input order. Aborts, traps, invalid output or a 120-second batch deadline fail the scan. Partial parses still report incomplete coverage.
+
+Normal builds and installs use the checked-in worker. To regenerate it on Linux, install Blood 0.0.24, Clang and LLD 19.1.7, libclang-rt-19-dev-wasm32 and wasi-libc (Debian 13, snapshot 574b88d). Set WASI_SYSROOT if the headers and libraries are outside /usr. From engine run the following commands.
+
+```sh
+python3 build.py --portable
+cd ..
+pnpm build
+pnpm verify:release
+```
+
+The build emits Blood LLVM IR, links the same pinned parsers and compresses the result with Node Brotli quality 9. Release checks verify the binary and normalized build input hashes in blood.lock.json. The build patches a copy of the pinned Swift scanner to allocate one state object, clear it on empty deserialization and use 64-bit token masks. Clang 19 ran out of memory compiling the generated Swift lexer for wasm32. The portable build splits its 2,039 cases into smaller functions, preserving the match flag and advancing once per transition. Recheck these assumptions on grammar upgrades.
+
+## Native build and run
 
 Tested on Linux x86-64 with Blood 0.0.24, Clang 19, GNU ar, Python 3.12, Git, Node 24 and pnpm 11. Use a trusted checkout. Building fetches and compiles third-party C code. Scanning itself is offline.
 
@@ -57,7 +72,7 @@ The session sorts and repacks JS/TS files on every call analysis. It treats Pyth
 
 Each compiler program sees only the files in its group. Python links against only the current Python snapshot. Consequently, identical group inputs yield the same local evidence under the offline resolver. Reassembling groups in order and summing their coverage counts preserves witness order and partial coverage. Neither a TypeScript program nor a cross-file Python edge is reused inside a changed group. The worker reuses Python file-local bindings and operation locations, then resolves calls and propagates witnesses again. Turning calls on for previously scanned Python files requires collecting their missing call facts once.
 
-The session keeps one call worker for up to 30 seconds of inactivity when its last request totaled at most 8 MiB of UTF-8 source. It also retires that worker after a request brings cumulative JS/TS compilation to at least 8 MiB. This trades occasional full transfers and compiler startup for lower sustained memory use. Each new request describes every file in each rebuilt group. A path alone refers to an unchanged entry in the last request. Other entries include the source and any Python call facts. A larger request, cancellation, disabling calls or closing the session drops the worker. This bound controls retained inputs, not peak memory or the size of the compiler heap. Failed updates never publish group results.
+The session keeps one call worker for up to 30 seconds of inactivity. It retains the longest prefix of the last request fitting in 8 MiB of UTF-8 source. A large Python graph still resolves against every input, including the unretained tail. It also retires that worker after a request brings cumulative JS/TS compilation to at least 8 MiB. This trades occasional full transfers and compiler startup for lower sustained memory use. Each new request describes every file in each rebuilt group. A path alone refers to an unchanged entry in the last request. Other entries include the source and any Python call facts. An empty retained prefix, cancellation, disabling calls or closing the session drops the worker. This bound controls retained inputs, not peak memory or the size of the compiler heap. Failed updates never publish group results.
 
 ### Why propagation terminates
 
@@ -74,7 +89,7 @@ Start with distance zero for each body containing a recognized operation. Visit 
 
 ## Reproduce the comparisons
 
-With the build above, the default oracle is the TypeScript structural backend in dist. The latest comparison uses main at 4890de4. Earlier comparisons used a separate build of the unchanged parent revision 7e008828ec3abc88b5f53ebedeb18689a3b76554. For an independent comparison, build that revision in another checkout and set ORACLE and REPOSITORY_ORACLE to the corresponding absolute JavaScript files under its dist directory. Preserve its adjacent grammars and node_modules.
+With the build above, the default oracle is the TypeScript structural backend in dist. For the portable migration comparison, see [the benchmark notes](results/README.md). The previous native comparison used main at 4890de4. Earlier comparisons used a separate build of the unchanged parent revision 7e008828ec3abc88b5f53ebedeb18689a3b76554. For an independent comparison, build that revision in another checkout and set ORACLE and REPOSITORY_ORACLE to the corresponding absolute JavaScript files under its dist directory. Preserve its adjacent grammars and node_modules.
 
 ```sh
 export ORACLE=/path/to/baseline/dist/scanners/tree-sitter-structural.js
