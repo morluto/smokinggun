@@ -57,6 +57,47 @@ for order in 0 1 0; do
 done
 ```
 
+## Python repeated membership
+
+[Raw runs, revisions and digests](python-regions.json) compare a5f70d6 with the comprehension changes. Capture regular Python files via the runtime scan profile. Run a new process pinned to two CPUs with a two-worker native session and calls enabled. Measure the first update and the next update of the same snapshot, excluding capture. Input and call witness hashes use SHA-256 over UTF-8 JSON.stringify of the ordered arrays. Peak RSS covers the Node host only.
+
+| Checkout | Python files | Repeated comparison lines before → after | Call witnesses before → after | Cold median ms | Unchanged median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Django | 911 | 458 → 545 | 103 → 144 | 1,452 → 1,306 | 20 → 45 |
+| pandas | 390 | 292 → 414 | 140 → 175 | 1,591 → 1,725 | 24 → 24 |
+
+Each median uses three observations. The increase in output costs time and timing varies under load. All unchanged updates parsed zero files and returned identical findings and witnesses to their own cold runs. The new graph retained every old call location. Thirteen Django and 21 pandas locations changed their chosen witness. [Django's options filter](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/contrib/gis/management/commands/ogrinspect.py#L125-L129) now reaches [a list traversal](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/utils/inspect.py#L49-L51).
+
+An independent CPython 3.12 AST visitor found 959 repeated comparison lines among 2,937 lines containing membership comparisons. The previous build missed 88 in Django and 122 in pandas. It counted one additional line in a [nested function definition](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/contrib/admin/options.py#L2682-L2687). The revised build matched the AST line sets exactly. This checks syntactic repetition, with generator results conditional on consumption. Multiple operations on a single line cannot be distinguished. Collection type, dynamic dispatch, actual execution and cost require separate evidence.
+
+To repeat the comparison after building both the package and native worker, run this in the repository root on Node 24. The pipe sends captured source directly to the local AST visitor.
+
+```sh
+set -o pipefail
+node - ../django ../pandas <<'JS' | python3 -I engine/verify-python-membership.py
+import {scanRepository} from "./dist/scan/repository.js";
+import {parseScanScope, parseScannerSelection} from "./dist/scan/selection.js";
+import {Session} from "./engine/incremental.mjs";
+for (const root of process.argv.slice(2)) {
+  const session = new Session();
+  try {
+    await scanRepository(root, {
+      scope: parseScanScope([".py"]), selection: parseScannerSelection(["structural"]),
+      async structuralBatch(files) {
+        const {results} = await session.update(files, {workers: 2});
+        return new Map(files.map(({path, source}, i) => {
+          const reported = results[i].findings.filter(f => f.ruleId === "membership-in-loop")
+            .map(f => f.location.startLine);
+          console.log(JSON.stringify({path, source, reported}));
+          return [path, results[i]];
+        }));
+      }
+    });
+  } finally { session.close(); }
+}
+JS
+```
+
 ## Dividing small snapshots between workers
 
 Swift Syntax had 8,090,514 bytes of Swift and only 16,208 bytes of C. With an 8 MiB budget per worker all the Swift went to one worker. The final scheduler divides that budget between available workers when the entire snapshot fits in 8 MiB. Larger snapshots retain 8 MiB chunks to amortize startup costs. Individual files are never split.

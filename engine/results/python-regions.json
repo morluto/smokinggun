@@ -1,0 +1,125 @@
+{
+  "base": "a5f70d661f40c7b7f942dfc5d3fe826c2c11607e",
+  "node": "24.24.0",
+  "python": "3.12.16",
+  "platform": "Linux x64",
+  "cpus": 2,
+  "workers": 2,
+  "calls": true,
+  "order": [
+    "before",
+    "after",
+    "after",
+    "before",
+    "before",
+    "after"
+  ],
+  "repositories": [
+    {
+      "name": "django/django",
+      "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "expectedMembershipLines": 545,
+      "inputSha256": "82053600724c6b1ee25eee0a680d619df9cf908994da9cc698dcadda11425f59",
+      "pythonFiles": 911,
+      "before": {
+        "coldMs": [
+          1452,
+          1567,
+          1209
+        ],
+        "warmMs": [
+          20,
+          20,
+          19
+        ],
+        "peakHostKiB": [
+          298748,
+          340976,
+          326024
+        ],
+        "structural": 844,
+        "semantic": 368,
+        "hotspots": 103,
+        "missed": 88,
+        "extra": 1,
+        "callWitnessesSha256": "9f8f40f03d8e50c1d30ce34ce37ef0aff77ff81c6005c930a0b67dab063f1b9b"
+      },
+      "after": {
+        "coldMs": [
+          1306,
+          1266,
+          1432
+        ],
+        "warmMs": [
+          45,
+          21,
+          97
+        ],
+        "peakHostKiB": [
+          328584,
+          336932,
+          342048
+        ],
+        "structural": 1059,
+        "semantic": 434,
+        "hotspots": 144,
+        "missed": 0,
+        "extra": 0,
+        "callWitnessesSha256": "758b6c2cc55cdc0423a54de6b821da7afda297bf10503f5b94e48898a50584a6"
+      }
+    },
+    {
+      "name": "pandas/pandas",
+      "revision": "f6b3856d5baf960c829c804278301d07d730e34d",
+      "expectedMembershipLines": 414,
+      "inputSha256": "e92016a3cb39a22eb9f5403c127def3eabe80aaae3470a8afb42fd5eab089959",
+      "pythonFiles": 390,
+      "before": {
+        "coldMs": [
+          1628,
+          1591,
+          1542
+        ],
+        "warmMs": [
+          20,
+          24,
+          28
+        ],
+        "peakHostKiB": [
+          380580,
+          383208,
+          381628
+        ],
+        "structural": 483,
+        "semantic": 248,
+        "hotspots": 140,
+        "missed": 122,
+        "extra": 0,
+        "callWitnessesSha256": "bf33a0dad72eaaa28301d240272d38395699151441e650b853df7a5fe97b5edc"
+      },
+      "after": {
+        "coldMs": [
+          1725,
+          1770,
+          1671
+        ],
+        "warmMs": [
+          28,
+          24,
+          22
+        ],
+        "peakHostKiB": [
+          382972,
+          394124,
+          384844
+        ],
+        "structural": 755,
+        "semantic": 343,
+        "hotspots": 175,
+        "missed": 0,
+        "extra": 0,
+        "callWitnessesSha256": "53a8b605dfb4d45c01d2acd17d9b5176da50b06b73c0566fa3df1b7fb118e6c2"
+      }
+    }
+  ]
+}

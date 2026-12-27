@@ -104,6 +104,166 @@ test("Python membership is evaluated before rebinding and scoped to flow blocks"
   );
 });
 
+test("Python repeats comprehension work, excludes setup, and defers callable bodies", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "regions.py";
+  const source = [
+    "keys = set()",
+    "seq = []",
+    "[x in seq for x in sorted(rows) if x in keys]",
+    "{x: sorted(x) for x in rows if x in seq}",
+    "{v for row in rows for v in sorted(row) if v not in seq}",
+    "(x in seq for x in sorted(rows))",
+    "[x in keys for (keys, x) in pairs]",
+    "for row in rows:",
+    "    def later(arg=sorted(row)):",
+    "        return sorted(row), row in seq",
+    "    fn = lambda x=sorted(row): x in seq",
+    "    out = (x for x in sorted(row))",
+    "    out = [x in keys for keys in (seq if row in keys else rows)]",
+    "    if row in keys: pass",
+    "    ((lambda: sorted(row)))()",
+    "    (lambda seq: row in seq)(other)",
+    "    consume(lambda: sorted(row))",
+    "    (lambda: sorted)()",
+    "[0 for destinations[x in seq] in rows]",
+    "[None for obj[sorted(xs)[0]] in rows]",
+    "for row in rows:",
+    "    (lambda: (yield sorted(row)))()",
+    "    (lambda: (row in seq, (yield from items)))()",
+    "    (lambda: (sorted(row), lambda: (yield row)))()",
+    "    (lambda x=sorted(row): (yield x))()",
+  ].join("\n");
+  const {results, python} = await session.update([{path, source}]);
+  const lines = (findings, rule) => findings.filter((f) => !rule || f.ruleId === rule).map((f) => f.location.startLine);
+  assert.deepEqual(lines(results[0].findings, "membership-in-loop"), [3, 4, 5, 6, 7, 13, 14, 16, 19]);
+  assert.deepEqual(lines(results[0].findings, "sort-in-loop"), [4, 5, 9, 11, 12, 15, 20, 24, 25]);
+  assert.deepEqual(lines(results[0].findings, "nested-or-callback-loop"), [5, 13]);
+  assert.deepEqual(lines(python.get(path).findings), [3, 4, 5, 6, 7, 13, 16, 19]);
+  assert.deepEqual(results[0], await scanWithTreeSitter(path, source));
+  assert.deepEqual(python.get(path), await scanPythonSemantic(path, source));
+});
+
+test("Python loop targets and parameters shadow indexed collections only inside their bodies", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "bindings.py";
+  const source = [
+    "keys = set()",
+    "def check(keys: list = []):",
+    "    return [x in keys for x in xs]",
+    "for row in rows:",
+    "    def use(*keys, arg=row in keys):",
+    "        return any(y in keys for y in row)",
+    "    f = lambda keys=row in keys: [x in keys for x in row]",
+    "    for keys, y in (pairs if row in keys else []):",
+    "        if y in keys: pass",
+    "    for obj.keys in row:",
+    "        if row in keys: pass",
+    "for key in keys:",
+    "    keys = set()",
+    "else:",
+    "    keys = []",
+    "    for x in xs:",
+    "        if x in keys: pass",
+    "    keys = set()",
+    "    for x in xs:",
+    "        if x in keys: pass",
+  ].join("\n");
+  const {python} = await session.update([{path, source}]);
+  const result = python.get(path);
+  assert.deepEqual(
+    result.findings.map((f) => [f.location.startLine, f.confidence]),
+    [
+      [3, "candidate"],
+      [6, "candidate"],
+      [7, "candidate"],
+      [9, "candidate"],
+      [17, "type-informed"],
+    ],
+  );
+  assert.deepEqual(result, await scanPythonSemantic(path, source));
+});
+
+test("Python call witnesses respect comprehension scope and eager evaluation", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "links.py";
+  const source = [
+    "def find(x): return x in values",
+    "def collect(xs): return [v for v in xs]",
+    "[find(x) for x in xs]",
+    "[x for x in find(xs)]",
+    "[x for x in xs if find(x)]",
+    "[find(x) for find, x in pairs]",
+    "[y for x in xs for y in find(x)]",
+    "pending = (find(x) for x in xs)",
+    "for x in xs: collect(x)",
+    "for x in xs: (find(y) for y in find(xs))",
+    "pending = ([find(i) for i in find(xs)] for x in xs)",
+    "class Index:",
+    "    def search(self, x): return x in values",
+    "    def use(self, xs):",
+    "        return [self.search(x) for x in xs]",
+    "    def shadow(self, xs):",
+    "        return [self.search(x) for self, x in xs]",
+    "pending = (None for obj[find(0)] in rows)",
+    "[None for obj[find(0)] in rows]",
+    "for x in xs: [find(x) for find in find(xs)]",
+  ].join("\n");
+  const {hotspots} = await session.update([{path, source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => [h.call.line, h.chain[0].name]),
+    [
+      [3, "find"],
+      [5, "find"],
+      [7, "find"],
+      [9, "collect"],
+      [10, "find"],
+      [15, "search"],
+      [19, "find"],
+      [20, "find"],
+    ],
+  );
+  assert.equal(hotspots.at(-1).call.column, source.split("\n").at(-1).lastIndexOf("find") + 1);
+  const changed = [{path, source: source.replace("[find(x) for x in xs]", "[find(x) for find in xs]")}];
+  const edited = await session.update(changed, {calls: true});
+  assert.equal(
+    edited.hotspots.some((h) => h.call.line === 3),
+    false,
+  );
+});
+
+test("Python comprehension targets can overwrite instance methods", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "dispatch.py";
+  for (const [target, expected, setup = ""] of [
+    ["self.search", 0],
+    ["x, (self.search, y)", 0],
+    ["x in rows for self.search", 0],
+    ["self.handlers[x]", 1],
+    ["self.other", 1],
+    ["x", 1, "[None for self, self.search in pairs]"],
+    ["x", 1, "[None for self.search, self in pairs]"],
+    ["x", 1, "[None for (self.search, y), *self in pairs]"],
+    ["x", 1, "[None for self.search in funcs for self in rows]"],
+    ["x", 0, "[None for self.search, y in pairs]"],
+    ["x", 1, "(None for self.search in funcs)"],
+  ]) {
+    const source = [
+      "class Index:",
+      "    def search(self, x): return x in values",
+      "    def use(self, funcs):",
+      "        " + setup,
+      "        return [self.search(0) for " + target + " in funcs]",
+    ].join("\n");
+    const {hotspots} = await session.update([{path, source}], {calls: true});
+    assert.equal(hotspots.length, expected, target);
+  }
+});
+
 test("call analysis respects lexical shadowing, loop setup, callbacks and indexed lookups", async (t) => {
   const session = new Session();
   t.after(() => session.close());
