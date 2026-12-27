@@ -150,7 +150,7 @@ export function parseScanScope(values: ReadonlyArray<string> | undefined): ScanS
         .filter(Boolean),
     ) ?? [];
   if (rawFilters.length === 0) return entireScanRoot();
-  if (rawFilters.includes(".")) {
+  if (rawFilters.some((value) => /^\.(?:[\\/]+\.)*[\\/]*$/.test(value))) {
     if (rawFilters.length === 1) return entireScanRoot();
     return invalidScope(". cannot be combined with other --only filters.");
   }
@@ -162,7 +162,8 @@ export function parseScanScope(values: ReadonlyArray<string> | undefined): ScanS
       filters.push({_tag: "LanguageFilter", language});
       continue;
     }
-    if (value.startsWith(".")) {
+    // A dotted value with a path separator (`./src`, `.github/workflows`) is a path, not an extension.
+    if (/^\.[^/\\]+$/.test(value)) {
       const extension = value.toLowerCase();
       if (!isSupportedExtension(extension)) return invalidScope(`Unsupported extension filter: ${value}.`);
       filters.push({_tag: "ExtensionFilter", extension});
