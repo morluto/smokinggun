@@ -18,6 +18,17 @@
       "peakKiB": {
         "before": [301720, 295236, 312800],
         "blood": [190860, 191084, 195020]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [1570],
+          "blood": [725]
+        },
+        "peakKiB": {
+          "before": [293708],
+          "blood": [209900]
+        }
       }
     },
     {
@@ -34,6 +45,28 @@
       "peakKiB": {
         "before": [332324, 332584, 326684],
         "blood": [190504, 184624, 189540]
+      },
+      "split": {
+        "candidateFirst": [true, false, false, true],
+        "ms": {
+          "before": [1927, 2337, 2014, 2089],
+          "blood": [1688, 1582, 1747, 1668]
+        },
+        "peakKiB": {
+          "before": [191528, 189576, 189632, 193592],
+          "blood": [189328, 192128, 188804, 187956]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2545],
+          "blood": [1729]
+        },
+        "peakKiB": {
+          "before": [313992],
+          "blood": [191316]
+        }
       }
     },
     {
@@ -61,6 +94,17 @@
           "before": [579092, 560052, 611796, 565296],
           "blood": [378616, 370120, 373328, 378160]
         }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2565],
+          "blood": [2302]
+        },
+        "peakKiB": {
+          "before": [559748],
+          "blood": [401908]
+        }
       }
     },
     {
@@ -77,6 +121,17 @@
       "peakKiB": {
         "before": [358388, 360904, 357840],
         "blood": [202192, 203184, 201824]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [1373],
+          "blood": [1443]
+        },
+        "peakKiB": {
+          "before": [358496],
+          "blood": [207280]
+        }
       }
     },
     {
@@ -93,6 +148,17 @@
       "peakKiB": {
         "before": [831992, 841512, 863476],
         "blood": [573888, 568300, 586880]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [9056],
+          "blood": [9262]
+        },
+        "peakKiB": {
+          "before": [832540],
+          "blood": [561920]
+        }
       }
     },
     {
@@ -120,6 +186,28 @@
           "before": [436416, 435864, 438864, 436916],
           "blood": [305148, 304488, 306400, 299292]
         }
+      },
+      "split": {
+        "candidateFirst": [true, false, false, true],
+        "ms": {
+          "before": [3336, 3019, 3284, 2724],
+          "blood": [2133, 1985, 1725, 1811]
+        },
+        "peakKiB": {
+          "before": [316680, 310160, 301700, 296580],
+          "blood": [325280, 321076, 328876, 319812]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2939],
+          "blood": [1807]
+        },
+        "peakKiB": {
+          "before": [431120],
+          "blood": [316784]
+        }
       }
     },
     {
@@ -136,6 +224,17 @@
       "peakKiB": {
         "before": [244032, 214332, 214800],
         "blood": [106788, 106076, 105624]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [324],
+          "blood": [206]
+        },
+        "peakKiB": {
+          "before": [239820],
+          "blood": [106508]
+        }
       }
     },
     {
@@ -152,6 +251,28 @@
       "peakKiB": {
         "before": [365504, 371360, 358768],
         "blood": [239872, 259320, 245924]
+      },
+      "split": {
+        "candidateFirst": [true, false, false, true],
+        "ms": {
+          "before": [2358, 2402, 2459, 2400],
+          "blood": [1814, 2123, 1629, 1899]
+        },
+        "peakKiB": {
+          "before": [247324, 247592, 243780, 247580],
+          "blood": [241332, 243132, 244480, 241456]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2704],
+          "blood": [1865]
+        },
+        "peakKiB": {
+          "before": [368832],
+          "blood": [241764]
+        }
       }
     },
     {
@@ -168,6 +289,17 @@
       "peakKiB": {
         "before": [328840, 311820, 315584],
         "blood": [206040, 204848, 193592]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [1433],
+          "blood": [1699]
+        },
+        "peakKiB": {
+          "before": [314876],
+          "blood": [201500]
+        }
       }
     },
     {
@@ -184,7 +316,19 @@
       "peakKiB": {
         "before": [867712, 868692, 910488],
         "blood": [630584, 625200, 604240]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [22496],
+          "blood": [19926]
+        },
+        "peakKiB": {
+          "before": [908032],
+          "blood": [638960]
+        }
       }
     }
-  ]
+  ],
+  "candidate": "79308260d6c40b51f32ddebb32f6715624c16e47"
 }

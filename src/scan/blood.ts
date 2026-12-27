@@ -85,19 +85,27 @@ export async function scanBloodBatch(
   signal?.throwIfAborted();
   if (!inputs.length) return new Map();
   // Bind paths to the exact strings measured before awaiting module loads.
-  const files = inputs.map(({path, source}) => ({path, source}));
+  let total = 0;
+  const files = inputs.map(({path, source}) => {
+    const size = Buffer.byteLength(source);
+    total += size;
+    return {path, source, size};
+  });
   const stop = new AbortController();
   const batchSignal = AbortSignal.any([stop.signal, AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
-  // Link and load only the required parser tables. Bound transfer size per
-  // worker. A single larger file runs alone and is never split.
+  const concurrency = Math.min(2, availableParallelism());
+  const limit = 8 * 1024 * 1024;
+  // A snapshot fitting in one chunk can leave a second core idle. Divide
+  // that budget between workers, keeping larger scans at the full limit
+  // to amortize startup. Each file stays intact even if it exceeds the limit.
+  const chunkLimit = total <= limit ? limit / concurrency : limit;
   const chunks: Chunk[] = [];
   const active = new Map<string, Chunk>();
-  for (const [index, {path, source}] of files.entries()) {
+  for (const [index, {path, size}] of files.entries()) {
     const language = grammarLanguageForPath(path);
     if (!language) throw new Error("Unsupported Blood grammar for " + path);
-    const size = Buffer.byteLength(source);
     let chunk = active.get(language);
-    if (!chunk || chunk.size + size > 8 * 1024 * 1024) {
+    if (!chunk || chunk.size + size > chunkLimit) {
       chunk = {language, size: 0, indices: [], lengths: []};
       active.set(language, chunk);
       chunks.push(chunk);
@@ -117,7 +125,7 @@ export async function scanBloodBatch(
         });
       }
     }
-    await Promise.all(Array.from({length: Math.min(2, availableParallelism(), chunks.length)}, consume));
+    await Promise.all(Array.from({length: Math.min(concurrency, chunks.length)}, consume));
     batchSignal.throwIfAborted();
     return new Map(files.map(({path}, i) => [path, results[i]!]));
   } finally {

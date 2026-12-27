@@ -1,6 +1,6 @@
 # Loading only the grammars in the snapshot
 
-[Measurements, revisions and digests](worker-memory.json) compare the per-language build against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.
+[Measurements, revisions and digests](worker-memory.json) compare the [first per-language build](https://github.com/morluto/smokinggun/commit/79308260d6c40b51f32ddebb32f6715624c16e47) against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.
 
 | Checkout | Discovered | Findings | Combined ms | Per language ms | Combined peak MiB | Per language peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -28,9 +28,23 @@ for order in 0 1 0; do
 done
 ```
 
+## Dividing small snapshots between workers
+
+Swift Syntax had 8,090,514 bytes of Swift and only 16,208 bytes of C. With an 8 MiB budget per worker all the Swift went to one worker. The final scheduler divides that budget between available workers when the entire snapshot fits in 8 MiB. Larger snapshots retain 8 MiB chunks to amortize startup costs. Individual files are never split.
+
+Four pairs per checkout compare the first per-language build to the revised scheduler on the same machine. The table shows medians. Reuse the command above with the first per-language build as baseline, the three roots below, and order 1, 0, 0, 1. See the split entries in the measurements.
+
+| Checkout | First ms | Revised ms | First peak MiB | Revised peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| django | 2,052 | 1,678 | 186 | 185 |
+| swift-syntax | 3,152 | 1,898 | 299 | 316 |
+| rails | 2,401 | 1,857 | 242 | 237 |
+
+All twelve results matched. A further pair per checkout against the combined worker, with the revised scheduler running first, matched all ten reports. The final entries record that single pass separately from the medians. Peak RSS fell on all ten checkouts. Vite, TypeScript and Cargo took longer in this pass. The sample does not isolate wall-clock regressions from host variation.
+
 ## Named callback checks
 
-The optional native graph was run against the same three checkouts with two workers and the runtime profile. Run `node --max-old-space-size=1280 engine/scan.mjs /path/to/checkout 2 --calls` in both builds. Structural reports excluding timings and call coverage counters matched. The table counts candidate chains. A change to the selected witness can replace a chain, so the difference between columns is not the number of new callback sites.
+The optional native graph was run against ESLint, Vite and TypeScript with two workers and the runtime profile. Run `node --max-old-space-size=1280 engine/scan.mjs /path/to/checkout 2 --calls` in both builds. Structural reports excluding timings and call coverage counters matched. The table counts candidate chains. A change to the selected witness can replace a chain, so the difference between columns is not the number of new callback sites.
 
 | Checkout | Prior chains | Current chains | Named callback chains |
 | --- | ---: | ---: | ---: |
