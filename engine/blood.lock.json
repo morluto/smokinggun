@@ -11,18 +11,18 @@
     "php": "2523449770c3e5b2b2f1d984c184058f602423e58909c954b807bd054e5aa2e2",
     "python": "30230b59ac5191b7eedb80a80515f16429e09a095bec7ba4e5d9e795ea9ce9a8",
     "ruby": "7d4851df20c7d4340406fba49083aa3ac0d467f54cae78d0adee82cdc4d3478a",
-    "rust": "331776f8076c99d15991ac3fd6f63816ff41204af0bb8df64656e8064aef430d",
+    "rust": "87d89a7f5fb0e3ee2d69ce3452f5921a3f96c1734084e9f819b6c986c9e24861",
     "swift": "c44da5bc698b864a064ef33246f6dee6bd0c353bed785cc83e5d1f5544c5a5c2",
     "tsx": "4c0f00b6f9fcf1a7be11a49a56db0c29d39ed6cc3ff77166c687a35834582a01",
     "typescript": "a7b194cd3042539f50b9186a2cfd137b7940bff0eb5001a5c4fcfd19b0e2207b"
   },
   "inputs": {
-    "../grammar.lock.json": "8d9eba33ac2ae633c2ca31ce919d273c29cf00c357056484ab09b3d71e87cdff",
+    "../grammar.lock.json": "e0dec06cccb4b78291cc4ca3565243d7c70ef38ce0b16af8c1a3c0d9541d555d",
     "build.py": "5bd4365ad22b688de39f62e8b69fa3c5fe501ed442e6f35ce71454144f0645c6",
     "portable.py": "d4c047cdf58fab2d57205d7594a475e9f34cb1d977dbc6e9666ac6846c138acd",
     "tree.c": "b6cb15a6eb32ddedcffb19a6d688f93671f6541b0e1c3fd9bd2478a8ce40f36c",
     "patches/go.patch": "69d5652832fca8ad6a473ef9de466f67e22ff04dea43238906d4e4721123ae0c",
-    "patches/rust.patch": "285b59bccb05ea36029203e631f9e9fc2604522cfe8ddb63a24740ddb5c9baa2",
+    "patches/rust.patch": "3db98151515265e8bc9cc39b4f8ebf922395c8af6b8aef1ed4df72ef208c3ab3",
     "main.blood": "28d2ca9d131b8e2d7b63e61453e30352e36c1df72bcbd24bc46a42e71b1decfb",
     "package.blood": "a22f14d4aa9f4b84dde5aa510baa61cd0cf9023cc0e476293131e95632224e15",
     "python.blood": "5711026b60ab179f058447251cc67e3c338735f99d4956b5f51616afa001875c"

@@ -17,6 +17,10 @@ node "$baseline/engine/benchmark-reuse.mjs" "$root" "$path" 8 2 > "$scratch/base
 CALL_EXPECTED="$scratch/baseline.json" node engine/benchmark-reuse.mjs "$root" "$path" 8 2
 ```
 
+# Rust script coverage
+
+For [Cargo at 547f5f3](https://github.com/rust-lang/cargo/tree/547f5f31a464845475af9b51faf3260e3c292762), the standalone capture in `engine/engine.mjs` includes tests and fixtures excluded by the normal scan profile. On all 1,399 captured files, the native session and packaged Blood worker matched the patched web-tree-sitter structural results. All 1,351 previously complete results matched the [prior grammar](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4). The header patch restored complete coverage for 28 more files, with no findings in those 28. The remaining 20 partial results cover 18 negative script fixtures, a Rustfix test with broken syntax and an included expression fragment. The Rust grammar's 151 upstream tests passed.
+
 # Loading only the grammars in the snapshot
 
 [Measurements, revisions and digests](worker-memory.json) compare the [first per-language build](https://github.com/morluto/smokinggun/commit/79308260d6c40b51f32ddebb32f6715624c16e47) against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.

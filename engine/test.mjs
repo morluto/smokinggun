@@ -144,3 +144,38 @@ test("repository reports match through the existing snapshot pipeline, including
     await rm(root, {recursive: true, force: true});
   }
 });
+
+test("Rust script fences preserve body lines and reject damaged edits across all parsers", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "script.rs";
+  const script = [
+    "\ufeff#!/usr/bin/env cargo",
+    "----cargo",
+    'description = """🚧',
+    "---",
+    "for x in xs { for y in ys {} }",
+    '"""',
+    "----",
+    "fn main() { for x in xs { for y in ys {} } }",
+  ].join("\r\n");
+  for (const source of [
+    script,
+    script.replace('"\r\n----', '"\r\n-----'),
+    script.replace("----cargo", "---- cargo invalid"),
+    script.replace("----cargo", "   ----cargo"),
+    script + " fn broken(",
+    script,
+  ]) {
+    const files = [{path, source}];
+    const {results} = await session.update(files, {workers: 1});
+    const reference = await scanWithTreeSitter(path, source);
+    assert.deepEqual(results[0], reference);
+    assert.deepEqual((await scanBloodBatch(files)).get(path), reference);
+    assert.equal(reference.coverage.status, source === script ? "complete" : "partial");
+    assert.deepEqual(
+      reference.findings.map((f) => f.location.startLine),
+      source === script ? [8] : [],
+    );
+  }
+});

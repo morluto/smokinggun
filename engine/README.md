@@ -19,6 +19,8 @@ The build emits Blood LLVM IR, links one module per pinned parser and compresses
 
 The pinned Rust grammar mistakes a primitive name in macro position for a type. The pinned Go grammar permits a type as the first argument of new but misses Go 1.26 value expressions. The build applies the patches under `engine/patches` to fresh copies of the pinned checkouts before generating both parsers. The Go patch keeps make separate. The portable build also emits standalone grammars from those same sources for web-tree-sitter and checks their hashes. On a grammar upgrade, remove patches accepted upstream and rerun both upstream corpus suites with `tree-sitter test` in the generated grammar directories before accepting new hashes.
 
+The Rust patch also recognizes a fenced header at the start of a script, optionally following a shebang. It consumes the header as one token so apparent loops inside metadata contribute no evidence and body lines keep their original numbers. It supports fences of 3 to 255 hyphens, LF or CRLF, and an optional ASCII info string such as `cargo` or `Cargo.toml`. The scanner checks fence syntax only. It does not validate TOML or the selected Rust edition. See the [Rust lexer](https://github.com/rust-lang/rust/blob/main/compiler/rustc_lexer/src/lib.rs) for the upstream rules.
+
 ## Native build and run
 
 Tested on Linux x86-64 with Blood 0.0.24, tree-sitter-cli 0.26.11, GNU patch, Clang 19, GNU ar, Python 3.12, Git, Node 24 and pnpm 11. Use a trusted checkout. Building fetches and compiles third-party C code. Scanning itself is offline.
