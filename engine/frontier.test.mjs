@@ -246,6 +246,10 @@ test("Python comprehension targets can overwrite instance methods", async (t) =>
     ["self.handlers[x]", 1],
     ["self.other", 1],
     ["x", 1, "[None for self, self.search in pairs]"],
+    ["x", 1, "[None for self.search, self in pairs]"],
+    ["x", 1, "[None for (self.search, y), *self in pairs]"],
+    ["x", 1, "[None for self.search in funcs for self in rows]"],
+    ["x", 0, "[None for self.search, y in pairs]"],
     ["x", 1, "(None for self.search in funcs)"],
   ]) {
     const source = [

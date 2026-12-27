@@ -47,7 +47,8 @@ function collect(path, source, facts, witness) {
     offset = lineStart + col;
     return {path, line, column};
   }
-  const lookups = [];
+  const lookups = [],
+    writes = [];
   const module = {names: new Map(), calls: []};
   const stack = [{depth: 0, end: Infinity, scope: module}];
   for (const fact of facts) {
@@ -73,10 +74,7 @@ function collect(path, source, facts, witness) {
     }
     if (kind === "write") {
       const member = /^self\s*\.\s*(\w+)$/.exec(text());
-      if (scope.cls && member && !shadowed(parent.locals, "self")) {
-        const writes = scope.cls.writes;
-        writes.set(member[1], role === "indexed" && scope.name === "__init__" && !writes.has(member[1]));
-      }
+      if (scope.cls && member) writes.push({scope, locals: parent.locals, name: member[1], indexed: role === "indexed"});
       continue;
     }
     if (kind === "target") {
@@ -158,6 +156,13 @@ function collect(path, source, facts, witness) {
         else witness.set(scope, {operation: kind, sink: location()});
       }
     }
+  }
+  // A comprehension binds all of its targets, including names that follow an
+  // attribute write. Decide which receiver was written once they are known.
+  for (const {scope, locals, name, indexed} of writes) {
+    if (shadowed(locals, "self")) continue;
+    const known = scope.cls.writes;
+    known.set(name, indexed && scope.name === "__init__" && !known.has(name));
   }
   // A later competing binding cancels the literal evidence. Prefer an
   // explicit loop witness over a lookup whose cost is unknown.
