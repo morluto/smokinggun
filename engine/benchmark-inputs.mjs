@@ -51,7 +51,16 @@ try {
   for (const mode of Object.keys(samples)) {
     for (let i = -4; i < 16; i++) await run(mode, i);
   }
-  console.log(JSON.stringify({files: files.length, path, input, output: hash(output), samples}));
+  console.log(
+    JSON.stringify({
+      files: files.length,
+      path,
+      input,
+      output: hash(output),
+      peakHostKiB: process.resourceUsage().maxRSS,
+      samples,
+    }),
+  );
 } finally {
   session.close();
 }

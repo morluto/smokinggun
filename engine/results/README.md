@@ -119,7 +119,7 @@ A native session can receive the same file objects on every keystroke. Rehashing
 
 Each case used four warmups followed by 16 measurements per process, running the two builds in both orders. All four snapshot digests and ordered result sequences matched across builds. Only the edited file was parsed on an edit. The other cases parsed zero files. Fresh objects miss the weak map and still pay for its bookkeeping. This optimization targets in-memory clients that reuse input objects. It does not speed up a one-shot CLI scan.
 
-Build both revisions. Run the following in fresh processes, once as written and once with the absolute path to the baseline's engine/incremental.mjs in INPUT_SESSION. Repeat in reverse order. The JSON includes the original input digest, a digest of the sequence of output digests, and all samples.
+Build both revisions. Run the following in fresh processes, once as written and once with the absolute path to the baseline's engine/incremental.mjs in INPUT_SESSION. Repeat in reverse order. The JSON includes the original input digest, a digest of the sequence of output digests, all 768 timings grouped by round, and process order. Each p90 is the 29th ordered sample out of 32. Peak RSS covers the benchmark host. The recorded runs loaded already captured inputs, while the reproduction command also includes capture in its process peak.
 
 ```sh
 taskset -c 0,1 node engine/benchmark-inputs.mjs ../django .py
