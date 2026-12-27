@@ -1,7 +1,8 @@
 import {
   isPythonComprehension,
   visitComprehension,
-  isDeferredPythonBody,
+  isPythonCallableBody,
+  isInvokedLambda,
   isLoopSetupOrExit,
   isMembershipOperator,
 } from "./loop-context.js";
@@ -75,8 +76,8 @@ export async function scanPythonSemantic(
           const childEnvironment = isFlowBlock(node.type, child.type)
             ? cloneEnvironment(nestedEnvironment)
             : nestedEnvironment;
-          const deferred = isDeferredPythonBody(node, index);
-          if (deferred) {
+          const body = isPythonCallableBody(node, index);
+          if (body) {
             for (const parameter of node.childForFieldName("parameters")?.namedChildren ?? []) {
               const target =
                 parameter.childForFieldName("name") ??
@@ -87,7 +88,7 @@ export async function scanPythonSemantic(
             const target = node.childForFieldName("left");
             if (target) bindLocalTarget(target, childEnvironment);
           }
-          visit(child, deferred ? 0 : depth, childEnvironment);
+          visit(child, body && !isInvokedLambda(node) ? 0 : depth, childEnvironment);
         }
       };
       visit(root, 0, {values: new Map()});

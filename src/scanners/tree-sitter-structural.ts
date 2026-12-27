@@ -1,7 +1,8 @@
 import {
   isPythonComprehension,
   visitComprehension,
-  isDeferredPythonBody,
+  isPythonCallableBody,
+  isInvokedLambda,
   isLoopSetupOrExit,
   isMembershipOperator,
   iterationMethods,
@@ -80,14 +81,16 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
       }
     }
     if (python && isPythonComprehension(node.type)) {
-      visitComprehension(node, depth, (child, childDepth, _outer, nested) => {
-        if (nested) add(structuralFinding(path, child.startPosition.row + 1, "nested-or-callback-loop"));
-        visit(child, childDepth);
-      });
+      visitComprehension(
+        node,
+        depth,
+        (child, childDepth) => visit(child, childDepth),
+        (clause) => add(structuralFinding(path, clause.startPosition.row + 1, "nested-or-callback-loop")),
+      );
       return;
     }
     for (const [index, child] of node.namedChildren.entries()) {
-      if (python && isDeferredPythonBody(node, index)) visit(child, 0);
+      if (python && isPythonCallableBody(node, index) && !isInvokedLambda(node)) visit(child, 0);
       else if (child.type === "decorator") visit(child, decoratorDepth);
       else if (child.type === "formal_parameters") visit(child, loopDepth, depth);
       else if (node.type === "formal_parameters") visit(child, loopDepth, decoratorDepth);
@@ -116,6 +119,7 @@ function findCalleeName(node: Node, javascript: boolean): string | undefined {
     node.childForFieldName("callee") ??
     node.namedChildren.find((child) => !isArgumentContainer(child.type));
   if (callee === undefined || callee.type === "subscript_expression") return undefined;
+  if (node.type === "call" && unwrap(callee).type === "lambda") return undefined;
   if (javascript) callee = unwrap(callee);
   if (javascript && callee.type === "member_expression") {
     const method = callee.childForFieldName("property")?.text;

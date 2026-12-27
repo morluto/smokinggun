@@ -108,7 +108,7 @@ fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
         }
         let parameters = k == "formal_parameters"
         let decorator = if parameters { parent.outer } else if parent.parameters { parent.decorator } else { outer }
-        let frame = Frame { repeated, iterative, outer, decorator, parameters, generator: k == "generator_function" }
+        let frame = Frame { repeated, iterative: iterative || (python && k == "for_in_clause"), outer, decorator, parameters, generator: k == "generator_function" }
         if depth == stack.len() { stack.push(frame) } else { stack[depth] = frame }
     }
 }

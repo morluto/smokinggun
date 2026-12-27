@@ -49,20 +49,38 @@ export function isPythonComprehension(type: string): boolean {
 export function visitComprehension(
   node: Node,
   depth: number,
-  visit: (child: Node, depth: number, outer: boolean, nested: boolean) => void,
+  visit: (child: Node, depth: number, outer: boolean) => void,
+  nested?: (clause: Node) => void,
 ): void {
   let first = true;
   for (const child of node.namedChildren) {
-    const clause = child.type === "for_in_clause";
-    const outer = clause && first;
-    const nested = clause && (!first || (depth > 0 && node.type !== "generator_expression"));
-    visit(child, outer ? depth : depth + 1, outer, nested);
-    if (clause) first = false;
+    if (child.type === "for_in_clause") {
+      if (!first || (depth > 0 && node.type !== "generator_expression")) nested?.(child);
+      if (first) {
+        first = false;
+        for (const [index, part] of child.namedChildren.entries()) {
+          const target = child.fieldNameForNamedChild(index) === "left";
+          visit(part, target ? depth + 1 : depth, !target);
+        }
+        continue;
+      }
+    }
+    visit(child, depth + 1, false);
   }
 }
 
-export function isDeferredPythonBody(node: Node, index: number): boolean {
+export function isPythonCallableBody(node: Node, index: number): boolean {
   return (
     (node.type === "function_definition" || node.type === "lambda") && node.fieldNameForNamedChild(index) === "body"
   );
+}
+
+export function isInvokedLambda(node: Node): boolean {
+  if (node.type !== "lambda") return false;
+  let parent = node.parent;
+  while (parent?.type === "parenthesized_expression") {
+    node = parent;
+    parent = node.parent;
+  }
+  return parent?.type === "call" && parent.childForFieldName("function")?.id === node.id;
 }

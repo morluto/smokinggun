@@ -285,6 +285,8 @@ const char *sg_callee(void) {
   }
   if (ts_node_is_null(n) || is(n, "subscript_expression"))
     return "";
+  if (python && is(unwrap(n), "lambda"))
+    return "";
   if (js) {
     n = unwrap(n);
     if (is(n, "member_expression")) {
@@ -336,6 +338,10 @@ const char *sg_callback(void) {
     expression = parent;
     parent = ts_node_parent(parent);
   }
+  if (python)
+    return is(parent, "call") && ts_node_eq(field(parent, "function"), expression)
+               ? "()"
+               : "";
   if (is(parent, "member_expression")) {
     const char *method = identifier(field(parent, "property"), false);
     TSNode call = ts_node_parent(parent);
@@ -531,9 +537,12 @@ void sg_fact(bool repeated, bool first_clause) {
   else if (is(node, "list_comprehension") || is(node, "set_comprehension") ||
            is(node, "dictionary_comprehension"))
     kind = "comprehension";
-  else if (first_clause)
-    kind = "outer_iterable";
-  else if (is(node, "global_statement") || is(node, "nonlocal_statement") ||
+  else if (first_clause) {
+    // The target runs once per item. Its end separates target expressions
+    // from the immediately evaluated iterable in the enclosing scope.
+    text = field(node, "left");
+    kind = "first_clause";
+  } else if (is(node, "global_statement") || is(node, "nonlocal_statement") ||
            is(node, "match_statement") || is(node, "delete_statement") ||
            is(node, "type_alias_statement"))
     kind = "opaque";

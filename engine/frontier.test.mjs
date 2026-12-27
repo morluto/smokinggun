@@ -123,13 +123,19 @@ test("Python repeats comprehension work, excludes setup, and defers callable bod
     "    out = (x for x in sorted(row))",
     "    out = [x in keys for keys in (seq if row in keys else rows)]",
     "    if row in keys: pass",
+    "    ((lambda: sorted(row)))()",
+    "    (lambda seq: row in seq)(other)",
+    "    consume(lambda: sorted(row))",
+    "    (lambda: sorted)()",
+    "[0 for destinations[x in seq] in rows]",
+    "[None for obj[sorted(xs)[0]] in rows]",
   ].join("\n");
   const {results, python} = await session.update([{path, source}]);
   const lines = (findings, rule) => findings.filter((f) => !rule || f.ruleId === rule).map((f) => f.location.startLine);
-  assert.deepEqual(lines(results[0].findings, "membership-in-loop"), [3, 4, 5, 6, 7, 13, 14]);
-  assert.deepEqual(lines(results[0].findings, "sort-in-loop"), [4, 5, 9, 11, 12]);
+  assert.deepEqual(lines(results[0].findings, "membership-in-loop"), [3, 4, 5, 6, 7, 13, 14, 16, 19]);
+  assert.deepEqual(lines(results[0].findings, "sort-in-loop"), [4, 5, 9, 11, 12, 15, 20]);
   assert.deepEqual(lines(results[0].findings, "nested-or-callback-loop"), [5, 13]);
-  assert.deepEqual(lines(python.get(path).findings), [3, 4, 5, 6, 7, 13]);
+  assert.deepEqual(lines(python.get(path).findings), [3, 4, 5, 6, 7, 13, 16, 19]);
   assert.deepEqual(results[0], await scanWithTreeSitter(path, source));
   assert.deepEqual(python.get(path), await scanPythonSemantic(path, source));
 });
@@ -187,6 +193,8 @@ test("Python call witnesses respect comprehension scope and eager evaluation", a
     "        return [self.search(x) for x in xs]",
     "    def shadow(self, xs):",
     "        return [self.search(x) for self, x in xs]",
+    "pending = (None for obj[find(0)] in rows)",
+    "[None for obj[find(0)] in rows]",
     "for x in xs: [find(x) for find in find(xs)]",
   ].join("\n");
   const {hotspots} = await session.update([{path, source}], {calls: true});
@@ -199,7 +207,8 @@ test("Python call witnesses respect comprehension scope and eager evaluation", a
       [9, "collect"],
       [10, "find"],
       [15, "search"],
-      [18, "find"],
+      [19, "find"],
+      [20, "find"],
     ],
   );
   assert.equal(hotspots.at(-1).call.column, source.split("\n").at(-1).lastIndexOf("find") + 1);

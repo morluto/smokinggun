@@ -53,7 +53,8 @@ function collect(path, source, facts, witness) {
     if (parent.skip) continue;
     // A generator evaluates its first iterable immediately. Do not inherit
     // facts from its deferred body, including nested comprehensions.
-    if (parent.generator && (depth !== parent.depth + 1 || (kind !== "outer_iterable" && kind !== "local"))) continue;
+    if (parent.generator && (depth !== parent.depth + 1 || (kind !== "first_clause" && kind !== "local"))) continue;
+    if (parent.deferredTarget && Number(start) < parent.targetEnd) continue;
     const {scope} = parent;
     const text = () => bytes.toString("utf8", Number(start), Number(end));
     const location = () => point(Number(row), Number(col));
@@ -82,10 +83,14 @@ function collect(path, source, facts, witness) {
       continue;
     }
     if (nodeEnd === undefined) throw new Error("Missing Python node boundary. Rebuild the native worker.");
-    const locals = kind === "outer_iterable" ? parent.locals.parent : parent.locals;
+    const iterable = parent.targetEnd !== undefined && Number(start) >= parent.targetEnd;
+    const locals = iterable ? parent.locals.parent : parent.locals;
     const frame = {depth, end: Number(nodeEnd), scope, locals};
     stack.push(frame);
-    if (kind === "generator" || kind === "comprehension") {
+    if (kind === "first_clause") {
+      frame.targetEnd = Number(end);
+      frame.deferredTarget = parent.generator;
+    } else if (kind === "generator" || kind === "comprehension") {
       frame.generator = kind === "generator";
       frame.locals = {parent: locals, names: new Set()};
       if (!frame.generator && scope !== module && !witness.has(scope))

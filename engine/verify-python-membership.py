@@ -41,6 +41,12 @@ class Regions(ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
+    def visit_Call(self, node):
+        if isinstance(node.func, ast.Lambda):
+            self.within(self.repeated, node.func.args, node.func.body, *node.args, *node.keywords)
+        else:
+            self.generic_visit(node)
+
     def visit_Lambda(self, node):
         self.visit(node.args)
         self.within(False, node.body)

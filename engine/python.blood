@@ -11,7 +11,9 @@ struct Flow {
 }
 @derive(Copy)
 struct PythonFrame {
+    callable: bool = false
     deferred: bool = false
+    first_clause: bool = false
     for_scope: bool = false
     comprehension: bool = false
     seen_clause: bool = false
@@ -51,7 +53,9 @@ fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repea
         let _ = flow.scope_depths.pop()?
     }
     let state = PythonFrame {}
-    state.deferred = kind == "function_definition" || kind == "lambda"
+    state.callable = kind == "function_definition" || kind == "lambda"
+    state.deferred = state.callable && !(kind == "lambda" && repeated && Tree.callback().to_str()? == "()")
+    state.first_clause = first
     state.for_scope = kind == "for_statement"
     state.lazy = kind == "generator_expression"
     state.comprehension = state.lazy || kind == "list_comprehension" || kind == "set_comprehension" || kind == "dictionary_comprehension"
@@ -74,10 +78,11 @@ fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repea
     // Only the first iterable sees the enclosing bindings. Results, filters
     // and subsequent clauses see the comprehension's own targets.
     if parent.comprehension { flow.scopes[flow.scopes.len()-1].visible = !first }
-    if parent.deferred || parent.for_scope {
+    if parent.first_clause { flow.scopes[flow.scopes.len()-1].visible = Tree.field().to_str()? == "left" }
+    if parent.callable || parent.for_scope {
         flow.scopes[flow.scopes.len()-1].visible = Tree.field().to_str()? == "body"
     }
-    let binds = state.comprehension || state.deferred || state.for_scope
+    let binds = state.comprehension || state.callable || state.for_scope
     if binds || kind == "class_definition" ||
         (parent.block_scope && kind == "block") {
         let scope = Scope {values:Map.new()}
