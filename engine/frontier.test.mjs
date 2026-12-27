@@ -186,6 +186,42 @@ test("Python loop targets and parameters shadow indexed collections only inside 
   assert.deepEqual(result, await scanPythonSemantic(path, source));
 });
 
+test("Python scopes nested in a class read past its bindings, while its own body and setup do not", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "classes.py";
+  const loop = "for x in rows: x in keys";
+  // Each body runs in a class that rebinds a module-level collection.
+  for (const [body, outer] of [
+    [["r = [x in keys for x in rows]"], true],
+    [["r = [y for x in rows for y in (a if x in keys else b)]"], true],
+    [["if ready:", "    keys = OWN", "    r = [x for x in rows if x in keys]"], true],
+    [["def f(self):", "    " + loop], true],
+    [["for x in rows: (lambda: x in keys)()"], true],
+    [["class Inner:", "    " + loop], true],
+    [[loop], false],
+    [["for y in rows: r = [x for x in (a if y in keys else b)]"], false],
+    [["for x in rows:", "    def f(self, arg=x in keys): pass"], false],
+    [["for x in rows:", "    class Inner(make(x in keys)): pass"], false],
+  ]) {
+    for (const [module, own] of [
+      ["[]", "set()"],
+      ["set()", "[]"],
+    ]) {
+      const lines = ["keys = " + module, "class C:", "    keys = " + own, ...body.map((line) => "    " + line)];
+      const source = lines.join("\n").replace("OWN", own);
+      const {python} = await session.update([{path, source}]);
+      const linear = (outer ? module : own) === "[]";
+      assert.deepEqual(
+        python.get(path).findings.map((f) => f.confidence),
+        linear ? ["type-informed"] : [],
+        source,
+      );
+      assert.deepEqual(python.get(path), await scanPythonSemantic(path, source));
+    }
+  }
+});
+
 test("Python call witnesses respect comprehension scope and eager evaluation", async (t) => {
   const session = new Session();
   t.after(() => session.close());
@@ -232,6 +268,24 @@ test("Python call witnesses respect comprehension scope and eager evaluation", a
   assert.equal(
     edited.hotspots.some((h) => h.call.line === 3),
     false,
+  );
+});
+
+test("Python class comprehensions call module functions behind same-named methods", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = [
+    "def find(x): return x in values",
+    "class Index:",
+    "    def find(self): pass",
+    "    eager = [find(x) for x in xs]",
+    "    for x in xs: first = [y for y in find(x)]",
+    "    for x in xs: find(x)",
+  ].join("\n");
+  const {hotspots} = await session.update([{path: "index.py", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.call.line),
+    [4],
   );
 });
 

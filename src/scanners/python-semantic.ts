@@ -69,9 +69,12 @@ export async function scanPythonSemantic(
           );
           return;
         }
-        const createsScope = isLexicalScope(node.type);
-        const nestedEnvironment = createsScope ? {parent: environment, values: new Map()} : environment;
         for (const [index, child] of node.namedChildren.entries()) {
+          // Defaults, annotations and superclasses run in the enclosing scope.
+          const nestedEnvironment: FlowEnvironment =
+            isLexicalScope(node.type) && node.fieldNameForNamedChild(index) === "body"
+              ? {parent: environment, values: new Map(), classBody: node.type === "class_definition"}
+              : environment;
           const depth = isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth;
           const childEnvironment = isFlowBlock(node.type, child.type)
             ? cloneEnvironment(nestedEnvironment)
@@ -145,6 +148,7 @@ type CollectionKind = "linear" | "indexed" | "unknown";
 
 type FlowEnvironment = {
   readonly parent?: FlowEnvironment;
+  readonly classBody?: boolean;
   readonly values: Map<string, CollectionKind>;
 };
 
@@ -167,10 +171,7 @@ function isFlowBlock(parentType: string, childType: string): boolean {
 }
 
 function cloneEnvironment(environment: FlowEnvironment): FlowEnvironment {
-  return {
-    ...(environment.parent === undefined ? {} : {parent: environment.parent}),
-    values: new Map(environment.values),
-  };
+  return {...environment, values: new Map(environment.values)};
 }
 
 function bindLocalTarget(node: import("web-tree-sitter").Node, scope: FlowEnvironment): void {
@@ -203,8 +204,11 @@ function inferCollectionKind(node: import("web-tree-sitter").Node | null): Colle
   return "unknown";
 }
 
+// A class body can read its own names. Functions, comprehensions and classes
+// nested inside it cannot, so skip enclosing class bodies while walking out.
 function resolveCollectionKind(name: string, environment: FlowEnvironment): CollectionKind {
   for (let current: FlowEnvironment | undefined = environment; current !== undefined; current = current.parent) {
+    if (current.classBody && current !== environment) continue;
     const kind = current.values.get(name);
     if (kind !== undefined) return kind;
   }

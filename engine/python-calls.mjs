@@ -149,6 +149,9 @@ function collect(path, source, facts, witness) {
         method: !hidden && kind === "dynamic" ? /^self\.(\w+)$/.exec(callee)?.[1] : undefined,
         call: location(),
         repeated: role === "repeated",
+        // Comprehensions in a class body cannot see the names it defines.
+        // Their first iterable can, and carries no comprehension locals.
+        enclosing: scope === module || (scope.className && locals) ? undefined : scope,
       });
     } else if (kind === "loop" || kind === "membership") {
       if (scope !== module && !witness.has(scope)) {
@@ -236,7 +239,7 @@ export function pythonCalls(files, {record, witness, callCoverage}) {
     for (const [owner, sink] of sinks) witness.set(owner, sink);
   }
   for (const module of modules.values()) {
-    for (const {scope, name, method, call, repeated, awaited} of module.calls) {
+    for (const {scope, enclosing, name, method, call, repeated, awaited} of module.calls) {
       if (method) {
         record(call, scope, repeated, module.opaque ? undefined : implementations(scope, method, awaited), "self");
         continue;
@@ -248,7 +251,7 @@ export function pythonCalls(files, {record, witness, callCoverage}) {
         const imported = file && pkg ? undefined : (file ?? pkg);
         target = imported && !imported.opaque ? imported.names.get(target.name) : undefined;
       }
-      const shadowed = scope.opaque || module.opaque || (scope !== module && scope.names.has(name));
+      const shadowed = scope.opaque || module.opaque || enclosing?.names.has(name);
       if (shadowed || !target?.location || target.opaque || (target.coroutine && !awaited)) {
         callCoverage.unresolved++;
         if (!shadowed && name === "sorted" && !module.names.has(name) && scope !== module && !witness.has(scope))
