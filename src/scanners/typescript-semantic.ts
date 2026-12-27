@@ -100,9 +100,13 @@ function runTypeScriptWorker(
   sources?: ReadonlyArray<TypeScriptSourceInput>,
 ): Promise<TypeScriptSemanticResult> {
   return new Promise((resolveResult, rejectResult) => {
-    const worker = new Worker(workerUrl, {
+    // Let Node inherit worker-compatible options, including permission flags.
+    // A module entry also works under --input-type from argv or NODE_OPTIONS.
+    // Only the package's fixed URL enters the import, never a scanned path.
+    const bootstrap = `import ${JSON.stringify(workerUrl.href)}`;
+    const entry = new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`);
+    const worker = new Worker(entry, {
       workerData: {root, files, ...(sources === undefined ? {} : {sources})},
-      execArgv: withoutWorkerHeapOverrides(process.execArgv),
       resourceLimits: {maxOldGenerationSizeMb: semanticWorkerOldGenerationLimitMb},
     });
     let settled = false;
@@ -131,28 +135,6 @@ function runTypeScriptWorker(
       settle(() => rejectResult(new Error(`TypeScript semantic worker exited without a result (code ${code}).`)));
     });
   });
-}
-
-function withoutWorkerHeapOverrides(arguments_: ReadonlyArray<string>): string[] {
-  const result: string[] = [];
-  let skipValue = false;
-  for (const argument of arguments_) {
-    if (skipValue) {
-      skipValue = false;
-      continue;
-    }
-    if (
-      argument === "--max-old-space-size" ||
-      argument === "--max-old-space-size-percentage" ||
-      argument.startsWith("--max-old-space-size=") ||
-      argument.startsWith("--max-old-space-size-percentage=")
-    ) {
-      skipValue = !argument.includes("=");
-      continue;
-    }
-    result.push(argument);
-  }
-  return result;
 }
 
 function workerFailureProblem(cause: unknown): ProblemV1 {
