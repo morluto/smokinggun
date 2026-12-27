@@ -1,3 +1,45 @@
+# Loading only the grammars in the snapshot
+
+[Measurements, revisions and digests](worker-memory.json) compare the per-language build against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.
+
+| Checkout | Discovered | Findings | Combined ms | Per language ms | Combined peak MiB | Per language peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| eslint | 454 | 212 | 1,354 | 1,061 | 295 | 187 |
+| django | 933 | 1,223 | 2,439 | 2,361 | 325 | 185 |
+| pandas | 422 | 742 | 2,522 | 2,548 | 577 | 414 |
+| vite | 1,255 | 272 | 1,998 | 1,131 | 350 | 197 |
+| TypeScript | 837 | 1,382 | 8,183 | 7,945 | 822 | 560 |
+| swift-syntax | 462 | 140 | 3,755 | 3,871 | 405 | 303 |
+| gin | 58 | 26 | 385 | 230 | 210 | 104 |
+| rails | 1,608 | 942 | 3,376 | 2,768 | 357 | 240 |
+| cargo | 355 | 570 | 2,017 | 1,797 | 308 | 200 |
+| vscode | 10,572 | 9,542 | 23,726 | 21,311 | 848 | 611 |
+
+All 30 pairs had identical source digests and serialized results after removing only report.timings. Each pass discovered 16,956 files with 15,051 findings. Peak RSS fell in every pair. Runtime varied with system load and the last pass overlapped some local tests. The new build was slower at the median on pandas and Swift Syntax. The npm archive grew from 3,851,311 to 4,679,759 bytes because each grammar links its own copy of the common runtime. The memory figures reflect the full change, including deferring compiler imports and retaining only decoded source strings.
+
+We repeated the two slower targets in four more pairs with no other local scans or tests running, alternating the order starting with the candidate. All eight digests matched. The pandas median changed from 2,300 to 2,033 ms and Swift Syntax from 3,392 to 3,662 ms. The new build was faster in two of four Swift pairs. The memory reduction repeated in all eight pairs. These small timing samples do not establish a uniform speedup.
+
+Build both revisions in separate trusted checkouts. Run from the candidate checkout with the same target revisions as the measurements. Only the two scanner builds are executed.
+
+```sh
+for order in 0 1 0; do
+  BLOOD_FIRST=$order node --max-old-space-size=1024 engine/benchmark-portable.mjs /path/to/baseline \
+    ../eslint ../django ../pandas ../vite ../TypeScript ../swift-syntax ../gin ../rails ../cargo ../vscode
+done
+```
+
+## Named callback checks
+
+The optional native graph was run against the same three checkouts with two workers and the runtime profile. Run `node --max-old-space-size=1280 engine/scan.mjs /path/to/checkout 2 --calls` in both builds. Structural reports excluding timings and call coverage counters matched. The table counts candidate chains. A change to the selected witness can replace a chain, so the difference between columns is not the number of new callback sites.
+
+| Checkout | Prior chains | Current chains | Named callback chains |
+| --- | ---: | ---: | ---: |
+| ESLint | 258 | 280 | 33 |
+| Vite | 209 | 216 | 7 |
+| TypeScript | 4,255 | 4,333 | 78 |
+
+One [ESLint filter](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/no-console.js#L221) passes isMemberAccessExceptAllowed, which calls isAllowed and [searches the allow list](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/no-console.js#L89). Actual costs depend on reference count, allow-list length and short circuiting. In contrast, [this lookup](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/capitalized-comments.js#L199) compares at most two elements under ordinary built-in semantics. It no longer serves as a variable-length witness. TypeScript's Search.includes is a project interface member, so its name alone no longer implies a linear search. TypeScript crossed four program partitions and lib/typescript.js exceeded the graph input limit. The graph remains partial and these counts do not measure runtime.
+
 # Blood in the installed scanner
 
 [Raw timings, checkout revisions and report digests](portable.json) compare the default repository scanner against [fd37a33](https://github.com/morluto/smokinggun/commit/fd37a33aca8ebc8ae6c317284f43cbed37ba42ce). Each process measures one scan of the runtime profile with the structural and Python scanners selected. This includes discovery, source capture, analysis and report generation. It excludes CLI startup, JS/TS type checking and the optional call graph.

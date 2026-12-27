@@ -9,7 +9,13 @@ const grammarLock = JSON.parse(await readFile("grammar.lock.json", "utf8"));
 const failures = [];
 const worker = JSON.parse(await readFile("engine/blood.lock.json", "utf8"));
 const digest = (input) => createHash("sha256").update(input).digest("hex");
-if (digest(await readFile("engine/worker.wasm.br")) !== worker.sha256) failures.push("Blood worker digest mismatch");
+const assets = grammarLock.grammars.map(({language}) => language.replaceAll("-", ""));
+for (const name of assets) {
+  const bytes = await readFile(`engine/wasm/${name}.wasm.br`);
+  if (digest(bytes) !== worker.modules[name]) failures.push("Blood worker digest mismatch for " + name);
+}
+if ((await readdir("engine/wasm")).length !== assets.length || Object.keys(worker.modules).length !== assets.length)
+  failures.push("Unexpected Blood worker set");
 for (const [path, sha] of Object.entries(worker.inputs)) {
   const text = await readFile("engine/" + path, "utf8");
   if (digest(text.replaceAll("\r\n", "\n")) !== sha) failures.push("Rebuild the Blood worker after changing " + path);
@@ -52,7 +58,7 @@ if (pack !== undefined) {
     "engine/portable.mjs",
     "engine/load-worker.mjs",
     "engine/blood.lock.json",
-    "engine/worker.wasm.br",
+    ...assets.map((name) => `engine/wasm/${name}.wasm.br`),
     "engine/THIRD-PARTY-NOTICES.txt",
     "skills/smokinggun/SKILL.md",
     ...schemaFiles.map((file) => `schemas/${file}`),

@@ -68,9 +68,11 @@ def build_portable(files, runtime, out):
     if ir.exists():
         shutil.rmtree(ir)
     subprocess.run(["blood", "build", "--target", "wasm32-wasi", "--emit", "ir", "-o", ir], check=True)
-    files.insert(1, ("tree", Path("tree.c")))
+    # Compile the shared Blood rules and runtime once. Link each parser
+    # separately so scanning one language never loads the others' tables.
     files.extend((p.name, p) for p in sorted(ir.glob("*.ll")))
-    objects = []
+    common = []
+    grammars = {}
     for name, path in files:
         flags = ["-I", runtime / "include", "-I", path.parent]
         if name == "swift-parser":
@@ -81,20 +83,34 @@ def build_portable(files, runtime, out):
             flags.extend(["-Os", "-I", path.parent / "tree-sitter-swift/src"])
         obj = out / (name + ".o")
         subprocess.run([*cc, *flags, "-c", path, "-o", obj], check=True)
-        objects.append(obj)
-    module = out / "worker.wasm"
-    subprocess.run([*cc, "-nostartfiles",
-                    "-Wl,--no-entry,--export=main,--export-memory,-z,stack-size=4194304,--strip-all",
-                    *objects, "-o", module], check=True)
-    asset = Path("worker.wasm.br")
-    subprocess.run(["node", "--input-type=module", "-e", """
+        if name == "runtime" or path.suffix == ".ll":
+            common.append(obj)
+        else:
+            lang = name.rsplit("-", 1)[0].replace("-", "_")
+            grammars.setdefault(lang, []).append(obj)
+
+    assets = Path("wasm")
+    assets.mkdir(exist_ok=True)
+    modules = {}
+    for lang, objects in grammars.items():
+        adapter = out / "tree.o"
+        subprocess.run([*cc, "-I", runtime / "include", f"-DGRAMMARS(X)=X({lang})",
+                        "-c", "tree.c", "-o", adapter], check=True)
+        module = out / (lang + ".wasm")
+        subprocess.run([*cc, "-nostartfiles",
+                        "-Wl,--no-entry,--export=main,--export-memory,-z,stack-size=4194304,--strip-all",
+                        *common, adapter, *objects, "-o", module], check=True)
+        key = lang.replace("_", "")
+        asset = assets / (key + ".wasm.br")
+        subprocess.run(["node", "--input-type=module", "-e", """
 import {readFileSync, writeFileSync} from "node:fs";
 import {brotliCompressSync, constants} from "node:zlib";
 writeFileSync(process.argv[2], brotliCompressSync(readFileSync(process.argv[1]),
   {params: {[constants.BROTLI_PARAM_QUALITY]: 9}}));
 """, module, asset], check=True)
+        modules[key] = sha256(asset.read_bytes()).hexdigest()
     inputs = [Path("../grammar.lock.json"), Path("build.py"), Path("portable.py"),
               Path("tree.c"), *sorted(Path(".").glob("*.blood"))]
-    lock = {"compiler": version, "sha256": sha256(asset.read_bytes()).hexdigest(),
+    lock = {"compiler": version, "modules": modules,
             "inputs": {str(p): sha256(p.read_text().encode()).hexdigest() for p in inputs}}
     Path("blood.lock.json").write_text(json.dumps(lock, indent=2) + "\n")

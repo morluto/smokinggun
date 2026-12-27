@@ -63,9 +63,12 @@ if (baseline === "--one") {
         encoding: "utf8",
       }),
     );
+  const candidate = resolve(import.meta.dirname, "..");
+  const candidateFirst = process.env.BLOOD_FIRST === "1";
   for (const root of roots) {
-    const before = measure(baseline, root);
-    const blood = measure(resolve(import.meta.dirname, ".."), root);
+    const first = measure(candidateFirst ? candidate : baseline, root);
+    const second = measure(candidateFirst ? baseline : candidate, root);
+    const [before, blood] = candidateFirst ? [second, first] : [first, second];
     const isolated = process.env.ISOLATE_REFERENCE === "1" ? measure(baseline, root, "isolated") : undefined;
     console.log(
       JSON.stringify({
@@ -74,6 +77,7 @@ if (baseline === "--one") {
         baseline: revision(baseline),
         node: process.version,
         flags: process.execArgv,
+        candidateFirst,
         before,
         blood,
         isolated,

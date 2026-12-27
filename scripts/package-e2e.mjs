@@ -105,7 +105,8 @@ try {
     throw new Error("packed consumer doctor returned an unexpected document");
 
   // Replace only this consumer's directory entry, never a shared npm cache inode.
-  const asset = join(consumer, "node_modules", packageJson.name, "engine", "worker.wasm.br");
+  const packageRoot = join(consumer, "node_modules", packageJson.name);
+  const asset = join(packageRoot, "engine", "wasm", "javascript.wasm.br");
   await rename(asset, asset + ".good");
   try {
     await writeFile(asset, "broken");
@@ -117,6 +118,27 @@ try {
       throw new Error("corrupt Blood worker did not fail the installed CLI scan");
   } finally {
     await rename(asset + ".good", asset);
+  }
+
+  // A worker can exit successfully before posting a message. Never let that
+  // turn a failed compiler scan into a hanging command or a clean result.
+  const compiler = join(packageRoot, "dist", "scanners", "typescript-semantic-worker.js");
+  await rename(compiler, compiler + ".good");
+  try {
+    await writeFile(compiler, "// No result");
+    const scan = await run(executable, ["scan", ".", "--scanner", "typescript", "--format", "json"], {
+      cwd: target,
+      env: consumerEnv,
+      timeout: 15000,
+    });
+    const report = JSON.parse(scan.stdout);
+    if (
+      !report.diagnostics.some((d) => d.code === "typescript-semantic-worker-failed") ||
+      !report.coverage.some((c) => c.scanner === "smokinggun.typescript-semantic" && c.parseStatus === "unavailable")
+    )
+      throw new Error("worker without a result did not report unavailable coverage");
+  } finally {
+    await rename(compiler + ".good", compiler);
   }
 
   const skillText = await readFile(

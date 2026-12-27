@@ -1,7 +1,7 @@
 import {expect, it} from "vitest";
 import {scanWithTreeSitter} from "./tree-sitter-structural.js";
 import {scanPythonSemantic} from "./python-semantic.js";
-import {scanTypeScriptSnapshotSynchronously} from "./typescript-semantic.js";
+import {scanTypeScriptSnapshotSynchronously} from "./typescript-analysis.js";
 
 it("counts repeated tests, updates and nested iterables but excludes setup in both TS passes", async () => {
   const text = [

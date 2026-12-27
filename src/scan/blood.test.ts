@@ -20,7 +20,12 @@ it("preserves ordered findings and parser coverage across every pinned grammar",
       files.push({path, source: await readFile(path, "utf8")});
     }
   }
-  const results = await scanBloodBatch(files);
+  const captured = files.map((file) => ({...file}));
+  const pending = scanBloodBatch(captured);
+  captured[0]!.source = "";
+  captured.reverse();
+  const results = await pending;
+  expect([...results.keys()]).toEqual(files.map(({path}) => path));
   expect(new Set(Array.from(results.values(), (r) => r.coverage.language)).size).toBe(14);
   for (const {path, source} of files) {
     // Loading the old Swift lexer into each test runner can exhaust the

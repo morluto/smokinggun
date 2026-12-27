@@ -32,7 +32,7 @@
     "engine/portable.mjs",
     "engine/load-worker.mjs",
     "engine/blood.lock.json",
-    "engine/worker.wasm.br",
+    "engine/wasm/*.wasm.br",
     "engine/THIRD-PARTY-NOTICES.txt",
     "skills/smokinggun",
     "schemas",
