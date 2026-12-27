@@ -3,13 +3,28 @@ namespace hotspots
 // A separate overlay for each Python scope or flow block. A read walks
 // outward, so branching never has to copy the entire visible environment.
 struct Binding { scope:u64, depth: u64, name: str, kind: u32 }
+struct Scope {
+    values: Map<str,u32>
+    visible: bool = true
+    // A function, comprehension or class, as opposed to a flow block.
+    lexical: bool = false
+    // Bindings of a class body, including those in its flow blocks.
+    class_body: bool = false
+}
 struct Flow {
-    scopes: Vec<Map<str,u32>>
+    scopes: Vec<Scope>
     scope_depths: Vec<u64>
     pending: Vec<Binding>
 }
 @derive(Copy)
 struct PythonFrame {
+    body_scope: bool = false
+    deferred: bool = false
+    first_clause: bool = false
+    for_scope: bool = false
+    comprehension: bool = false
+    seen_clause: bool = false
+    lazy: bool = false
     block_scope: bool = false
     assignment: bool = false
     rhs: u32 = 0
@@ -24,26 +39,39 @@ fn collection(s: str) -> u32 {
     0
 }
 
+// Scopes nested in a class never see its names. Once a read leaves its own
+// function, comprehension or class, skip every enclosing class body.
 fn lookup(flow: Flow, name: str) -> u32 {
     let i = flow.scopes.len()
+    let nested = false
     while i > 0 {
         i -= 1
-        if flow.scopes[i].lookup_str(name) is .Some(value) { return value }
+        if !flow.scopes[i].visible || (nested && flow.scopes[i].class_body) { continue }
+        if flow.scopes[i].values.lookup_str(name) is .Some(value) { return value }
+        if flow.scopes[i].lexical { nested = true }
     }
     0
 }
 
-fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repeated: bool) -> PythonFrame needs { Tree } fails { std.Malformed, std.NotFound } {
+fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repeated: bool, first: bool) -> PythonFrame needs { Tree } fails { std.Malformed, std.NotFound } {
     // Commit assignments only after visiting their RHS, innermost first.
     while flow.pending.len() > 0 && flow.pending[flow.pending.len()-1].depth >= depth {
         let binding = flow.pending.pop()?
-        flow.scopes[binding.scope].insert(binding.name,binding.kind)
+        flow.scopes[binding.scope].values.insert(binding.name,binding.kind)
     }
     while flow.scope_depths.len() > 0 && flow.scope_depths[flow.scope_depths.len()-1] >= depth {
         let _ = flow.scopes.pop()?
         let _ = flow.scope_depths.pop()?
     }
     let state = PythonFrame {}
+    let callable = kind == "function_definition" || kind == "lambda"
+    let class_scope = kind == "class_definition"
+    state.deferred = callable && !(kind == "lambda" && repeated && Tree.callback().to_str()? == "()")
+    state.first_clause = first
+    state.for_scope = kind == "for_statement"
+    state.body_scope = callable || class_scope || state.for_scope
+    state.lazy = kind == "generator_expression"
+    state.comprehension = state.lazy || kind == "list_comprehension" || kind == "set_comprehension" || kind == "dictionary_comprehension"
     if parent.assignment || parent.skip {
         let field = Tree.field().to_str()?
         if parent.skip || field != "right" {
@@ -60,12 +88,32 @@ fn python_step(mut flow: Flow, parent: PythonFrame, depth: u64, kind: str, repea
         state.assignment=true
         state.rhs=collection(Tree.rhs().to_str()?)
     }
-    if kind == "function_definition" || kind == "lambda" || kind == "class_definition" ||
+    // Only the first iterable sees the enclosing bindings. Results, filters
+    // and subsequent clauses see the comprehension's own targets.
+    if parent.comprehension { flow.scopes[flow.scopes.len()-1].visible = !first }
+    if parent.first_clause { flow.scopes[flow.scopes.len()-1].visible = Tree.field().to_str()? == "left" }
+    // Defaults, superclasses and loop setup run in the enclosing scope.
+    if parent.body_scope {
+        flow.scopes[flow.scopes.len()-1].visible = Tree.field().to_str()? == "body"
+    }
+    let binds = state.comprehension || callable || state.for_scope
+    // The alternative has its own visible writes, separate from the body.
+    if binds || class_scope || (parent.for_scope && kind == "else_clause") ||
         (parent.block_scope && kind == "block") {
-        flow.scopes.push(Map.new())
+        let lexical = state.comprehension || callable || class_scope
+        let class_body = class_scope || (!lexical && flow.scopes[flow.scopes.len()-1].class_body)
+        let scope = Scope {values:Map.new(), lexical, class_body}
+        if binds {
+            let name = Tree.local(true).to_str()?
+            while name != "" {
+                scope.values.insert(name, 0)
+                name = Tree.local(false).to_str()?
+            }
+        }
+        flow.scopes.push(scope)
         flow.scope_depths.push(depth)
     }
-    state.block_scope=kind=="if_statement" || kind=="for_statement" || kind=="while_statement" ||
+    state.block_scope=kind=="if_statement" || kind=="while_statement" ||
         kind=="try_statement" || kind=="with_statement" || kind=="match_statement"
     if repeated && kind=="comparison_operator" {
         for i in 0u32..Tree.arity() {

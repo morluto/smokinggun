@@ -45,6 +45,28 @@ it("preserves ordered findings and parser coverage across every pinned grammar",
   }
 });
 
+it("hides class bindings from nested Python scopes but not from the class body", async () => {
+  const path = "classes.py";
+  const source = [
+    "keys = []",
+    "class Index:",
+    "    keys = set()",
+    "    every = [x in keys for x in rows]",
+    "    for x in rows:",
+    "        if x in keys: pass",
+    "        def add(self, known=x in keys): pass",
+    "    def check(self):",
+    "        for x in rows:",
+    "            if x in keys: pass",
+  ].join("\n");
+  const result = await scanPythonSemantic(path, source);
+  expect(result.findings.map((f) => [f.location.startLine, f.confidence])).toEqual([
+    [4, "type-informed"],
+    [10, "type-informed"],
+  ]);
+  expect(result).toEqual(await referencePython(path, source));
+});
+
 it("cancels a running batch without poisoning the next Python scan", async () => {
   const file = {path: "x.py", source: "for x in xs:\n    if x in ys: pass\n"};
   const stop = new AbortController();

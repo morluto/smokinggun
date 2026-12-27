@@ -1,3 +1,32 @@
+# Reusing independent Python call graphs
+
+[Samples and digests](python-components.json) compare the [previous session](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4) with component reuse on shared Linux, Node 24.24.0. Both sides used the corrected Python scope resolver and native worker to isolate the effect of reuse. Each pair used the same captured source contents. Three fresh processes per build each ran an initial graph, two unchanged updates and eight edits. The candidate ran second, first, then second. Each edit toggled one synthetic call between sorted and tuple in memory. The target projects were never executed. Values below are medians across 24 edits per row, with the previous build first.
+
+| Edited path | Files relinked | Files sent with source | Update time in ms |
+| --- | ---: | ---: | ---: |
+| django/apps/config.py | 911 → 1 | 1 → 1 | 37 → 26 |
+| django/utils/functional.py | 911 → 280 | 1 → 1 | 35 → 33 |
+| pandas/core/frame.py | 390 → 236 | 81 → 33 | 136.5 → 108 |
+
+Each edit parsed one file on both builds. All 99 paired result digests matched, including structural results, Python membership, ordered hotspots and call coverage. The first graph still visits every file. Median initial graph times changed from 1,586 to 1,326 ms, 1,458 to 1,310 ms and 898 to 1,026 ms in table order. Timing varies with load. These samples demonstrate a reduction in relinking work with mixed startup costs. Host peak RSS is cumulative and excludes native child processes.
+
+Use a disposable build of the baseline, with its original grouping and worker client. Copy in the two scope fixes and rebuild its native worker. Check out the target revisions in the sample file and run each pair from the candidate checkout with the matching target root and edited path. Use absolute paths. Repeat with fresh processes in the recorded order. Each array follows the phase order. Timing and peak RSS have one array per run. The remaining fields were identical across the three passes of each build.
+
+```sh
+cp engine/tree.c engine/python-calls.mjs "$baseline/engine/"
+(cd "$baseline/engine" && python3 build.py)
+CALL_SESSION="$baseline/engine/incremental.mjs" node engine/benchmark-reuse.mjs "$root" "$path" 8 2 > "$scratch/baseline.json"
+CALL_EXPECTED="$scratch/baseline.json" node engine/benchmark-reuse.mjs "$root" "$path" 8 2
+```
+
+## Independent scope controls
+
+The previous resolver could assign a later module statement to the preceding function because the native stream skips wrappers. It still reported chains to a function immediately followed by a same-name assignment to None. With the fix, appending that assignment to the captured module removed seven Django chains through `import_string`, one pandas chain through `new_block_2d` and 16 through `pprint_thing` in separate trials. Removing the assignment restored each original hotspot list. For each function, the incremental session matched a fresh full graph through package ambiguity, malformed source, removal, relocation to an initializer, shadowing and restoration in reversed input order.
+
+# Rust script coverage
+
+For [Cargo at 547f5f3](https://github.com/rust-lang/cargo/tree/547f5f31a464845475af9b51faf3260e3c292762), the standalone capture in `engine/engine.mjs` includes tests and fixtures excluded by the normal scan profile. On all 1,399 captured files, the native session and packaged Blood worker matched the patched web-tree-sitter structural results. All 1,351 previously complete results matched the [prior grammar](https://github.com/morluto/smokinggun/commit/d9e05625341507c8dae6b0e39a48ed91f82bc1d4). The header patch restored complete coverage for 28 more files, with no findings in those 28. The remaining 20 partial results cover 18 negative script fixtures, a Rustfix test with broken syntax and an included expression fragment. The Rust grammar's 151 upstream tests passed.
+
 # Loading only the grammars in the snapshot
 
 [Measurements, revisions and digests](worker-memory.json) compare the [first per-language build](https://github.com/morluto/smokinggun/commit/79308260d6c40b51f32ddebb32f6715624c16e47) against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.
@@ -26,6 +55,47 @@ for order in 0 1 0; do
   BLOOD_FIRST=$order node --max-old-space-size=1024 engine/benchmark-portable.mjs /path/to/baseline \
     ../eslint ../django ../pandas ../vite ../TypeScript ../swift-syntax ../gin ../rails ../cargo ../vscode
 done
+```
+
+## Python repeated membership
+
+[Raw runs, revisions and digests](python-regions.json) compare a5f70d6 with the comprehension changes. Capture regular Python files via the runtime scan profile. Run a new process pinned to two CPUs with a two-worker native session and calls enabled. Measure the first update and the next update of the same snapshot, excluding capture. Input and call witness hashes use SHA-256 over UTF-8 JSON.stringify of the ordered arrays. Peak RSS covers the Node host only.
+
+| Checkout | Python files | Repeated comparison lines before → after | Call witnesses before → after | Cold median ms | Unchanged median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Django | 911 | 458 → 545 | 103 → 144 | 1,452 → 1,306 | 20 → 45 |
+| pandas | 390 | 292 → 414 | 140 → 175 | 1,591 → 1,725 | 24 → 24 |
+
+Each median uses three observations. The increase in output costs time and timing varies under load. All unchanged updates parsed zero files and returned identical findings and witnesses to their own cold runs. The new graph retained every old call location. Thirteen Django and 21 pandas locations changed their chosen witness. [Django's options filter](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/contrib/gis/management/commands/ogrinspect.py#L125-L129) now reaches [a list traversal](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/utils/inspect.py#L49-L51).
+
+An independent CPython 3.12 AST visitor found 959 repeated comparison lines among 2,937 lines containing membership comparisons. The previous build missed 88 in Django and 122 in pandas. It counted one additional line in a [nested function definition](https://github.com/django/django/blob/bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5/django/contrib/admin/options.py#L2682-L2687). The revised build matched the AST line sets exactly. This checks syntactic repetition, with generator results conditional on consumption. Multiple operations on a single line cannot be distinguished. Collection type, dynamic dispatch, actual execution and cost require separate evidence.
+
+To repeat the comparison after building both the package and native worker, run this in the repository root on Node 24. The pipe sends captured source directly to the local AST visitor.
+
+```sh
+set -o pipefail
+node - ../django ../pandas <<'JS' | python3 -I engine/verify-python-membership.py
+import {scanRepository} from "./dist/scan/repository.js";
+import {parseScanScope, parseScannerSelection} from "./dist/scan/selection.js";
+import {Session} from "./engine/incremental.mjs";
+for (const root of process.argv.slice(2)) {
+  const session = new Session();
+  try {
+    await scanRepository(root, {
+      scope: parseScanScope([".py"]), selection: parseScannerSelection(["structural"]),
+      async structuralBatch(files) {
+        const {results} = await session.update(files, {workers: 2});
+        return new Map(files.map(({path, source}, i) => {
+          const reported = results[i].findings.filter(f => f.ruleId === "membership-in-loop")
+            .map(f => f.location.startLine);
+          console.log(JSON.stringify({path, source, reported}));
+          return [path, results[i]];
+        }));
+      }
+    });
+  } finally { session.close(); }
+}
+JS
 ```
 
 ## Dividing small snapshots between workers

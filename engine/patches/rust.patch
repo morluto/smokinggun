@@ -1,6 +1,82 @@
-diff --git a/grammar.js b/grammar.js
-index 4a0ff4b..627b818 100644
 --- a/grammar.js
 +++ b/grammar.js
-@@ -981,0 +982 @@ module.exports = grammar({
+@@ -79,0 +80 @@
++    $.frontmatter,
+@@ -121 +122 @@
+-      optional($.shebang),
++      optional(choice($.shebang, $.frontmatter)),
+@@ -981,0 +983 @@
 +        alias(choice(...primitiveTypes), $.identifier),
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -16,0 +17 @@
++    FRONTMATTER,
+@@ -334,0 +336,61 @@
++// A script's first token may include a shebang and blank lines before
++// the fence. Never consume a mismatched close or scan beyond a bad one.
++static inline bool horizontal(int32_t c) { return c == ' ' || c == '\t'; }
++
++static inline bool info_start(int32_t c) {
++    return c == '_' || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z');
++}
++
++static bool frontmatter(TSLexer *lexer) {
++    if (lexer->lookahead == '#') {
++        advance(lexer);
++        if (lexer->lookahead != '!') return false;
++        advance(lexer);
++        while (horizontal(lexer->lookahead)) advance(lexer);
++        if (lexer->lookahead == '[') return false;
++        while (lexer->lookahead != '\n' && !lexer->eof(lexer)) advance(lexer);
++    }
++    while (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
++        if (lexer->lookahead == '\r') advance(lexer);
++        if (lexer->lookahead != '\n') return false;
++        advance(lexer);
++        if (horizontal(lexer->lookahead)) {
++            while (horizontal(lexer->lookahead)) advance(lexer);
++            if (lexer->lookahead != '\r' && lexer->lookahead != '\n') return false;
++        }
++    }
++    unsigned width = 0;
++    while (lexer->lookahead == '-') {
++        if (++width > 255) return false;
++        advance(lexer);
++    }
++    if (width < 3) return false;
++    while (horizontal(lexer->lookahead)) advance(lexer);
++    if (info_start(lexer->lookahead)) {
++        do {
++            advance(lexer);
++        } while (info_start(lexer->lookahead) || ('0' <= lexer->lookahead && lexer->lookahead <= '9') ||
++                 lexer->lookahead == '-' || lexer->lookahead == '.');
++    }
++    while (horizontal(lexer->lookahead)) advance(lexer);
++    if (lexer->lookahead == '\r') advance(lexer);
++    while (lexer->lookahead == '\n') {
++        advance(lexer);
++        unsigned count = 0;
++        while (lexer->lookahead == '-') {
++            if (++count > width) return false;
++            advance(lexer);
++        }
++        if (count == width) {
++            while (horizontal(lexer->lookahead)) advance(lexer);
++            if (lexer->lookahead == '\r') advance(lexer);
++            if (lexer->lookahead != '\n' && !lexer->eof(lexer)) return false;
++            lexer->result_symbol = FRONTMATTER;
++            lexer->mark_end(lexer);
++            return true;
++        }
++        while (lexer->lookahead != '\n' && !lexer->eof(lexer)) advance(lexer);
++    }
++    return false;
++}
++
+@@ -380,0 +443 @@
++    bool at_start = valid_symbols[FRONTMATTER] && lexer->get_column(lexer) == 0;
+@@ -382,0 +446,4 @@
++    }
++
++    if (at_start && lexer->get_column(lexer) == 0 && (lexer->lookahead == '-' || lexer->lookahead == '#')) {
++        return frontmatter(lexer);

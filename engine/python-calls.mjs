@@ -1,5 +1,17 @@
 import {posix} from "node:path";
 
+// Both the partitioner and resolver must consider the same candidate paths.
+export function pythonImport(path, text) {
+  const match = /^from\s+([\w.]+)\s+import\s+(\w+)(?:\s+as\s+(\w+))?$/.exec(text);
+  if (!match) return;
+  const [, spec, name, alias] = match;
+  const dots = spec.match(/^\.*/)[0].length;
+  // Resolve parent packages without retaining a trailing slash on bare imports.
+  const base = dots ? posix.dirname(path) : "";
+  const target = posix.join(base, "../".repeat(Math.max(0, dots - 1)), spec.slice(dots).replaceAll(".", "/") || ".");
+  return {file: target + ".py", pkg: posix.join(target, "__init__.py"), name, local: alias ?? name};
+}
+
 // A binding is usable only if the whole scope contains one supported definition.
 // Inspect all bindings before following calls, including later assignments.
 function bind(scope, name, value) {
@@ -7,6 +19,13 @@ function bind(scope, name, value) {
 }
 function block(scope, text) {
   for (const name of text.match(/[\p{ID_Start}_][\p{ID_Continue}]*/gu) ?? []) bind(scope, name);
+}
+
+function shadowed(locals, name) {
+  for (let current = locals; current; current = current.parent) {
+    if (current.names.has(name)) return true;
+  }
+  return false;
 }
 
 function collect(path, source, facts, witness) {
@@ -28,15 +47,22 @@ function collect(path, source, facts, witness) {
     offset = lineStart + col;
     return {path, line, column};
   }
-  const lookups = [];
+  const lookups = [],
+    writes = [];
   const module = {names: new Map(), calls: []};
-  const stack = [{depth: 0, scope: module}];
+  const stack = [{depth: 0, end: Infinity, scope: module}];
   for (const fact of facts) {
-    const [level, row, col, kind, role, start, end] = fact.split(" ");
+    const [level, row, col, kind, role, start, end, nodeEnd] = fact.split(" ");
     const depth = Number(level);
-    while (stack.at(-1).depth >= depth) stack.pop();
+    // Facts omit wrappers such as expression_statement. A deeper fact
+    // beginning past the previous node belongs to a different subtree.
+    while (stack.at(-1).depth >= depth || stack.at(-1).end <= Number(start)) stack.pop();
     const parent = stack.at(-1);
     if (parent.skip) continue;
+    // A generator evaluates its first iterable immediately. Do not inherit
+    // facts from its deferred body, including nested comprehensions.
+    if (parent.generator && (depth !== parent.depth + 1 || (kind !== "first_clause" && kind !== "local"))) continue;
+    if (parent.deferredTarget && Number(start) < parent.targetEnd) continue;
     const {scope} = parent;
     const text = () => bytes.toString("utf8", Number(start), Number(end));
     const location = () => point(Number(row), Number(col));
@@ -48,10 +74,7 @@ function collect(path, source, facts, witness) {
     }
     if (kind === "write") {
       const member = /^self\s*\.\s*(\w+)$/.exec(text());
-      if (scope.cls && member) {
-        const writes = scope.cls.writes;
-        writes.set(member[1], role === "indexed" && scope.name === "__init__" && !writes.has(member[1]));
-      }
+      if (scope.cls && member) writes.push({scope, locals: parent.locals, name: member[1], indexed: role === "indexed"});
       continue;
     }
     if (kind === "target") {
@@ -60,11 +83,24 @@ function collect(path, source, facts, witness) {
       else block(scope, text());
       continue;
     }
-    const repeated =
-      parent.repeated || (parent.loop && depth === parent.depth + 1 && (role === "body" || role === "condition"));
-    const frame = {depth, scope, repeated};
+    if (kind === "local") {
+      parent.locals.names.add(text());
+      continue;
+    }
+    if (nodeEnd === undefined) throw new Error("Missing Python node boundary. Rebuild the native worker.");
+    const iterable = parent.targetEnd !== undefined && Number(start) >= parent.targetEnd;
+    const locals = iterable ? parent.locals.parent : parent.locals;
+    const frame = {depth, end: Number(nodeEnd), scope, locals};
     stack.push(frame);
-    if (kind === "omit") frame.skip = true;
+    if (kind === "first_clause") {
+      frame.targetEnd = Number(end);
+      frame.deferredTarget = parent.generator;
+    } else if (kind === "generator" || kind === "comprehension") {
+      frame.generator = kind === "generator";
+      frame.locals = {parent: locals, names: new Set()};
+      if (!frame.generator && scope !== module && !witness.has(scope))
+        witness.set(scope, {operation: "loop", sink: location()});
+    } else if (kind === "omit") frame.skip = true;
     else if (kind === "await") frame.awaiting = true;
     else if (kind === "class") {
       const header = /^class\s+(\w+)\s*(?:\(\s*(\w*)\s*\))?\s*:\s*$/.exec(text());
@@ -84,24 +120,14 @@ function collect(path, source, facts, witness) {
       bind(scope, name, supported ? fn : undefined);
       if (!supported) frame.skip = true;
       frame.scope = fn;
-      frame.repeated = false;
     } else if (kind === "bind") {
       if (scope.cls && /\bself\b/.test(text())) scope.rebound = true;
       block(scope, text());
       frame.skip = true;
     } else if (kind === "import_from_statement" || kind === "import_statement") {
-      const match = /^from\s+([\w.]+)\s+import\s+(\w+)(?:\s+as\s+(\w+))?$/.exec(text());
-      if (match && depth === 1) {
-        const [, spec, name, alias] = match;
-        const dots = spec.match(/^\.*/)[0].length;
-        // Resolve parent packages without retaining a trailing slash on bare imports.
-        const base = dots ? posix.dirname(path) : "";
-        const target = posix.join(
-          base,
-          "../".repeat(Math.max(0, dots - 1)),
-          spec.slice(dots).replaceAll(".", "/") || ".",
-        );
-        bind(scope, alias ?? name, {target, name});
+      const binding = depth === 1 && pythonImport(path, text());
+      if (binding) {
+        bind(scope, binding.local, binding);
       } else if (text().includes("*")) scope.opaque = true;
       else block(scope, text());
       frame.skip = true;
@@ -111,21 +137,35 @@ function collect(path, source, facts, witness) {
       frame.skip = true;
     } else if (kind === "opaque" || kind === "yield") scope.opaque = true;
     else if (kind === "call" || kind === "dynamic") {
+      if (role !== "once" && role !== "repeated")
+        throw new Error("Missing Python call context. Rebuild the native worker.");
+      const callee = text();
+      const receiver = kind === "call" ? callee : "self";
+      const hidden = shadowed(locals, receiver);
       module.calls.push({
         scope,
         awaited: parent.awaiting && depth === parent.depth + 1,
-        name: kind === "call" ? text() : undefined,
-        method: kind === "dynamic" ? /^self\.(\w+)$/.exec(text())?.[1] : undefined,
+        name: !hidden && kind === "call" ? callee : undefined,
+        method: !hidden && kind === "dynamic" ? /^self\.(\w+)$/.exec(callee)?.[1] : undefined,
         call: location(),
-        repeated,
+        repeated: role === "repeated",
+        // Comprehensions in a class body cannot see the names it defines.
+        // Their first iterable can, and carries no comprehension locals.
+        enclosing: scope === module || (scope.className && locals) ? undefined : scope,
       });
     } else if (kind === "loop" || kind === "membership") {
-      frame.loop = kind === "loop";
       if (scope !== module && !witness.has(scope)) {
         if (kind === "membership") lookups.push({scope, operand: text(), sink: location()});
         else witness.set(scope, {operation: kind, sink: location()});
       }
     }
+  }
+  // A comprehension binds all of its targets, including names that follow an
+  // attribute write. Decide which receiver was written once they are known.
+  for (const {scope, locals, name, indexed} of writes) {
+    if (shadowed(locals, "self")) continue;
+    const known = scope.cls.writes;
+    known.set(name, indexed && scope.name === "__init__" && !known.has(name));
   }
   // A later competing binding cancels the literal evidence. Prefer an
   // explicit loop witness over a lookup whose cost is unknown.
@@ -199,19 +239,19 @@ export function pythonCalls(files, {record, witness, callCoverage}) {
     for (const [owner, sink] of sinks) witness.set(owner, sink);
   }
   for (const module of modules.values()) {
-    for (const {scope, name, method, call, repeated, awaited} of module.calls) {
+    for (const {scope, enclosing, name, method, call, repeated, awaited} of module.calls) {
       if (method) {
         record(call, scope, repeated, module.opaque ? undefined : implementations(scope, method, awaited), "self");
         continue;
       }
       let target = module.names.get(name);
-      if (target?.target) {
-        const file = modules.get(target.target + ".py"),
-          pkg = modules.get(posix.join(target.target, "__init__.py"));
+      if (target?.file) {
+        const file = modules.get(target.file),
+          pkg = modules.get(target.pkg);
         const imported = file && pkg ? undefined : (file ?? pkg);
         target = imported && !imported.opaque ? imported.names.get(target.name) : undefined;
       }
-      const shadowed = scope.opaque || module.opaque || (scope !== module && scope.names.has(name));
+      const shadowed = scope.opaque || module.opaque || enclosing?.names.has(name);
       if (shadowed || !target?.location || target.opaque || (target.coroutine && !awaited)) {
         callCoverage.unresolved++;
         if (!shadowed && name === "sorted" && !module.names.has(name) && scope !== module && !witness.has(scope))

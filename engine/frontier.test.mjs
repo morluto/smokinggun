@@ -115,6 +115,220 @@ test("Python membership is evaluated before rebinding and scoped to flow blocks"
   );
 });
 
+test("Python repeats comprehension work, excludes setup, and defers callable bodies", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "regions.py";
+  const source = [
+    "keys = set()",
+    "seq = []",
+    "[x in seq for x in sorted(rows) if x in keys]",
+    "{x: sorted(x) for x in rows if x in seq}",
+    "{v for row in rows for v in sorted(row) if v not in seq}",
+    "(x in seq for x in sorted(rows))",
+    "[x in keys for (keys, x) in pairs]",
+    "for row in rows:",
+    "    def later(arg=sorted(row)):",
+    "        return sorted(row), row in seq",
+    "    fn = lambda x=sorted(row): x in seq",
+    "    out = (x for x in sorted(row))",
+    "    out = [x in keys for keys in (seq if row in keys else rows)]",
+    "    if row in keys: pass",
+    "    ((lambda: sorted(row)))()",
+    "    (lambda seq: row in seq)(other)",
+    "    consume(lambda: sorted(row))",
+    "    (lambda: sorted)()",
+    "[0 for destinations[x in seq] in rows]",
+    "[None for obj[sorted(xs)[0]] in rows]",
+    "for row in rows:",
+    "    (lambda: (yield sorted(row)))()",
+    "    (lambda: (row in seq, (yield from items)))()",
+    "    (lambda: (sorted(row), lambda: (yield row)))()",
+    "    (lambda x=sorted(row): (yield x))()",
+  ].join("\n");
+  const {results, python} = await session.update([{path, source}]);
+  const lines = (findings, rule) => findings.filter((f) => !rule || f.ruleId === rule).map((f) => f.location.startLine);
+  assert.deepEqual(lines(results[0].findings, "membership-in-loop"), [3, 4, 5, 6, 7, 13, 14, 16, 19]);
+  assert.deepEqual(lines(results[0].findings, "sort-in-loop"), [4, 5, 9, 11, 12, 15, 20, 24, 25]);
+  assert.deepEqual(lines(results[0].findings, "nested-or-callback-loop"), [5, 13]);
+  assert.deepEqual(lines(python.get(path).findings), [3, 4, 5, 6, 7, 13, 16, 19]);
+  assert.deepEqual(results[0], await scanWithTreeSitter(path, source));
+  assert.deepEqual(python.get(path), await scanPythonSemantic(path, source));
+});
+
+test("Python loop targets and parameters shadow indexed collections only inside their bodies", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "bindings.py";
+  const source = [
+    "keys = set()",
+    "def check(keys: list = []):",
+    "    return [x in keys for x in xs]",
+    "for row in rows:",
+    "    def use(*keys, arg=row in keys):",
+    "        return any(y in keys for y in row)",
+    "    f = lambda keys=row in keys: [x in keys for x in row]",
+    "    for keys, y in (pairs if row in keys else []):",
+    "        if y in keys: pass",
+    "    for obj.keys in row:",
+    "        if row in keys: pass",
+    "for key in keys:",
+    "    keys = set()",
+    "else:",
+    "    keys = []",
+    "    for x in xs:",
+    "        if x in keys: pass",
+    "    keys = set()",
+    "    for x in xs:",
+    "        if x in keys: pass",
+  ].join("\n");
+  const {python} = await session.update([{path, source}]);
+  const result = python.get(path);
+  assert.deepEqual(
+    result.findings.map((f) => [f.location.startLine, f.confidence]),
+    [
+      [3, "candidate"],
+      [6, "candidate"],
+      [7, "candidate"],
+      [9, "candidate"],
+      [17, "type-informed"],
+    ],
+  );
+  assert.deepEqual(result, await scanPythonSemantic(path, source));
+});
+
+test("Python scopes nested in a class read past its bindings, while its own body and setup do not", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "classes.py";
+  const loop = "for x in rows: x in keys";
+  // Each body runs in a class that rebinds a module-level collection.
+  for (const [body, outer] of [
+    [["r = [x in keys for x in rows]"], true],
+    [["r = [y for x in rows for y in (a if x in keys else b)]"], true],
+    [["if ready:", "    keys = OWN", "    r = [x for x in rows if x in keys]"], true],
+    [["def f(self):", "    " + loop], true],
+    [["for x in rows: (lambda: x in keys)()"], true],
+    [["class Inner:", "    " + loop], true],
+    [[loop], false],
+    [["for y in rows: r = [x for x in (a if y in keys else b)]"], false],
+    [["for x in rows:", "    def f(self, arg=x in keys): pass"], false],
+    [["for x in rows:", "    class Inner(make(x in keys)): pass"], false],
+  ]) {
+    for (const [module, own] of [
+      ["[]", "set()"],
+      ["set()", "[]"],
+    ]) {
+      const lines = ["keys = " + module, "class C:", "    keys = " + own, ...body.map((line) => "    " + line)];
+      const source = lines.join("\n").replace("OWN", own);
+      const {python} = await session.update([{path, source}]);
+      const linear = (outer ? module : own) === "[]";
+      assert.deepEqual(
+        python.get(path).findings.map((f) => f.confidence),
+        linear ? ["type-informed"] : [],
+        source,
+      );
+      assert.deepEqual(python.get(path), await scanPythonSemantic(path, source));
+    }
+  }
+});
+
+test("Python call witnesses respect comprehension scope and eager evaluation", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "links.py";
+  const source = [
+    "def find(x): return x in values",
+    "def collect(xs): return [v for v in xs]",
+    "[find(x) for x in xs]",
+    "[x for x in find(xs)]",
+    "[x for x in xs if find(x)]",
+    "[find(x) for find, x in pairs]",
+    "[y for x in xs for y in find(x)]",
+    "pending = (find(x) for x in xs)",
+    "for x in xs: collect(x)",
+    "for x in xs: (find(y) for y in find(xs))",
+    "pending = ([find(i) for i in find(xs)] for x in xs)",
+    "class Index:",
+    "    def search(self, x): return x in values",
+    "    def use(self, xs):",
+    "        return [self.search(x) for x in xs]",
+    "    def shadow(self, xs):",
+    "        return [self.search(x) for self, x in xs]",
+    "pending = (None for obj[find(0)] in rows)",
+    "[None for obj[find(0)] in rows]",
+    "for x in xs: [find(x) for find in find(xs)]",
+  ].join("\n");
+  const {hotspots} = await session.update([{path, source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => [h.call.line, h.chain[0].name]),
+    [
+      [3, "find"],
+      [5, "find"],
+      [7, "find"],
+      [9, "collect"],
+      [10, "find"],
+      [15, "search"],
+      [19, "find"],
+      [20, "find"],
+    ],
+  );
+  assert.equal(hotspots.at(-1).call.column, source.split("\n").at(-1).lastIndexOf("find") + 1);
+  const changed = [{path, source: source.replace("[find(x) for x in xs]", "[find(x) for find in xs]")}];
+  const edited = await session.update(changed, {calls: true});
+  assert.equal(
+    edited.hotspots.some((h) => h.call.line === 3),
+    false,
+  );
+});
+
+test("Python class comprehensions call module functions behind same-named methods", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = [
+    "def find(x): return x in values",
+    "class Index:",
+    "    def find(self): pass",
+    "    eager = [find(x) for x in xs]",
+    "    for x in xs: first = [y for y in find(x)]",
+    "    for x in xs: find(x)",
+  ].join("\n");
+  const {hotspots} = await session.update([{path: "index.py", source}], {calls: true});
+  assert.deepEqual(
+    hotspots.map((h) => h.call.line),
+    [4],
+  );
+});
+
+test("Python comprehension targets can overwrite instance methods", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const path = "dispatch.py";
+  for (const [target, expected, setup = ""] of [
+    ["self.search", 0],
+    ["x, (self.search, y)", 0],
+    ["x in rows for self.search", 0],
+    ["self.handlers[x]", 1],
+    ["self.other", 1],
+    ["x", 1, "[None for self, self.search in pairs]"],
+    ["x", 1, "[None for self.search, self in pairs]"],
+    ["x", 1, "[None for (self.search, y), *self in pairs]"],
+    ["x", 1, "[None for self.search in funcs for self in rows]"],
+    ["x", 0, "[None for self.search, y in pairs]"],
+    ["x", 1, "(None for self.search in funcs)"],
+  ]) {
+    const source = [
+      "class Index:",
+      "    def search(self, x): return x in values",
+      "    def use(self, funcs):",
+      "        " + setup,
+      "        return [self.search(0) for " + target + " in funcs]",
+    ].join("\n");
+    const {hotspots} = await session.update([{path, source}], {calls: true});
+    assert.equal(hotspots.length, expected, target);
+  }
+});
+
 test("call analysis respects lexical shadowing, loop setup, callbacks and indexed lookups", async (t) => {
   const session = new Session();
   t.after(() => session.close());
@@ -802,5 +1016,68 @@ test("snapshot library signatures preserve variable-length scans and skip bounde
   assert.deepEqual(
     hotspots.map((h) => h.chain[0].name),
     ["dynamic", "typed", "stringSearch", "check", "dynamic"],
+  );
+});
+
+test("Python graph reuse follows component splits, new exports and ambiguous packages in snapshot order", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const callee = {path: "z.py", source: "class lookup: pass"};
+  const caller = {path: "a.py", source: "# 🐍\nfrom z import lookup as go\nfor item in rows: go(item)"};
+  const middle = {path: "m.py", source: "def f(): return sorted(xs)\nfor row in rows: f()"};
+  const files = [callee, middle, caller];
+  async function check(count, paths, transfers = 1) {
+    const result = await session.update(files, {calls: true});
+    const cold = new Session();
+    try {
+      const fresh = await cold.update([...files].reverse(), {calls: true});
+      assert.deepEqual(result.hotspots, fresh.hotspots);
+      assert.deepEqual(result.callCoverage, fresh.callCoverage);
+    } finally {
+      cold.close();
+    }
+    assert.deepEqual(
+      result.hotspots.map((h) => h.call.path),
+      paths,
+    );
+    assert.equal(result.stats.graphFiles, count);
+    assert.equal(result.stats.graphTransfers, transfers);
+  }
+  await check(3, ["m.py"], 3);
+  callee.source += "\n# class only";
+  await check(1, ["m.py"]);
+  callee.source = "def lookup(x): return sorted(xs)\nfor item in rows: lookup(item)";
+  await check(2, ["a.py", "m.py", "z.py"]);
+  middle.source += "\n# unrelated";
+  await check(1, ["a.py", "m.py", "z.py"]);
+  files.push({path: "z/__init__.py", source: "# ambiguous even without a function"});
+  await check(3, ["m.py", "z.py"]);
+  files.pop();
+  await check(2, ["a.py", "m.py", "z.py"], 0);
+  callee.source = "def lookup(";
+  await check(2, ["m.py"]);
+});
+
+test("omitted Python wrappers cannot extend a function, loop or deferred scope over its siblings", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const caller = {path: "caller.py", source: "from lib import work\nfor x in rows: work(x)"};
+  const library = {path: "lib.py", source: "def work(x): return sorted(x)\nwork = None"};
+  const {hotspots} = await session.update([caller, library], {calls: true});
+  assert.deepEqual(hotspots, []);
+  library.source = [
+    "def work(x): return False",
+    "sorted(rows)",
+    "def heavy(x): return sorted(x)",
+    "for x in rows: pass",
+    "[heavy(x)]",
+    "for y in rows:",
+    "    deferred = lambda x: heavy(x)",
+    "    [[heavy(y)]]",
+  ].join("\n");
+  const result = await session.update([caller, library], {calls: true});
+  assert.deepEqual(
+    result.hotspots.map((h) => [h.call.path, h.call.line]),
+    [["lib.py", 8]],
   );
 });

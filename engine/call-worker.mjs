@@ -4,11 +4,10 @@ import {preparePythonModule, pythonCalls} from "./python-calls.mjs";
 import {emptyCoverage} from "./call-groups.mjs";
 
 // Each message describes complete, independent groups. A path alone references
-// the last successful message. Never resolve a missing import from this cache.
-let previous = new Map(),
-  javascriptCalls;
-parentPort.on("message", async (groups) => {
-  const next = new Map();
+// a retained input. Never resolve a missing import from this cache.
+const previous = new Map();
+let javascriptCalls;
+parentPort.on("message", async ({groups, drop}) => {
   const results = [];
   // Keep earlier programs collectible while compiling a large snapshot.
   // A full multi-program request retires the worker after this batch.
@@ -18,12 +17,13 @@ parentPort.on("message", async (groups) => {
     const inputs = files.map((file, index) => {
       const input = typeof file === "string" ? previous.get(file) : python ? preparePythonModule(file) : file;
       if (!input) throw new Error("Missing call worker input: " + file);
-      if (index < retain) next.set(input.path, input);
+      if (index < retain) previous.set(input.path, input);
       return input;
     });
     results.push(analyzeGroup({python, files: inputs, cacheSyntax}));
   }
-  previous = next;
+  // An input scheduled for eviction may still be referenced by this request.
+  for (const path of drop) previous.delete(path);
   parentPort.postMessage(results);
 });
 

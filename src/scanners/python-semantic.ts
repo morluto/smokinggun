@@ -1,4 +1,11 @@
-import {isLoopSetupOrExit, isMembershipOperator} from "./loop-context.js";
+import {
+  isPythonComprehension,
+  visitComprehension,
+  isPythonCallableBody,
+  isInvokedLambda,
+  isLoopSetupOrExit,
+  isMembershipOperator,
+} from "./loop-context.js";
 import {inspectWithTreeSitter, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
 import {makeFinding} from "./structural-finding.js";
 import type {FindingV2, ProblemV1} from "../protocol/index.js";
@@ -50,14 +57,41 @@ export async function scanPythonSemantic(
             }
           }
         }
-        const createsScope = isLexicalScope(node.type);
-        const nestedEnvironment = createsScope ? {parent: environment, values: new Map()} : environment;
+        if (isPythonComprehension(node.type)) {
+          const scope: FlowEnvironment = {parent: environment, values: new Map()};
+          for (const clause of node.namedChildren) {
+            if (clause.type !== "for_in_clause") continue;
+            const target = clause.childForFieldName("left");
+            if (target) bindLocalTarget(target, scope);
+          }
+          visitComprehension(node, loopDepth, (child, depth, outer) =>
+            visit(child, depth, outer ? environment : scope),
+          );
+          return;
+        }
         for (const [index, child] of node.namedChildren.entries()) {
+          // Defaults, annotations and superclasses run in the enclosing scope.
+          const nestedEnvironment: FlowEnvironment =
+            isLexicalScope(node.type) && node.fieldNameForNamedChild(index) === "body"
+              ? {parent: environment, values: new Map(), classBody: node.type === "class_definition"}
+              : environment;
           const depth = isLoop && !isLoopSetupOrExit(node, index, child) ? loopDepth + 1 : loopDepth;
           const childEnvironment = isFlowBlock(node.type, child.type)
             ? cloneEnvironment(nestedEnvironment)
             : nestedEnvironment;
-          visit(child, depth, childEnvironment);
+          const body = isPythonCallableBody(node, index);
+          if (body) {
+            for (const parameter of node.childForFieldName("parameters")?.namedChildren ?? []) {
+              const target =
+                parameter.childForFieldName("name") ??
+                (parameter.type === "typed_parameter" ? parameter.namedChild(0) : parameter);
+              if (target) bindLocalTarget(target, childEnvironment);
+            }
+          } else if (node.type === "for_statement" && node.fieldNameForNamedChild(index) === "body") {
+            const target = node.childForFieldName("left");
+            if (target) bindLocalTarget(target, childEnvironment);
+          }
+          visit(child, body && !isInvokedLambda(node) ? 0 : depth, childEnvironment);
         }
       };
       visit(root, 0, {values: new Map()});
@@ -114,6 +148,7 @@ type CollectionKind = "linear" | "indexed" | "unknown";
 
 type FlowEnvironment = {
   readonly parent?: FlowEnvironment;
+  readonly classBody?: boolean;
   readonly values: Map<string, CollectionKind>;
 };
 
@@ -126,6 +161,7 @@ function isLexicalScope(type: string): boolean {
 }
 
 function isFlowBlock(parentType: string, childType: string): boolean {
+  if (parentType === "for_statement" && childType === "else_clause") return true;
   return (
     childType === "block" &&
     ["if_statement", "for_statement", "while_statement", "try_statement", "with_statement", "match_statement"].includes(
@@ -135,10 +171,13 @@ function isFlowBlock(parentType: string, childType: string): boolean {
 }
 
 function cloneEnvironment(environment: FlowEnvironment): FlowEnvironment {
-  return {
-    ...(environment.parent === undefined ? {} : {parent: environment.parent}),
-    values: new Map(environment.values),
-  };
+  return {...environment, values: new Map(environment.values)};
+}
+
+function bindLocalTarget(node: import("web-tree-sitter").Node, scope: FlowEnvironment): void {
+  if (node.type === "attribute" || node.type === "subscript") return;
+  if (node.type === "identifier") scope.values.set(node.text, "unknown");
+  else for (const child of node.namedChildren) bindLocalTarget(child, scope);
 }
 
 function bindAssignment(
@@ -165,8 +204,11 @@ function inferCollectionKind(node: import("web-tree-sitter").Node | null): Colle
   return "unknown";
 }
 
+// A class body can read its own names. Functions, comprehensions and classes
+// nested inside it cannot, so skip enclosing class bodies while walking out.
 function resolveCollectionKind(name: string, environment: FlowEnvironment): CollectionKind {
   for (let current: FlowEnvironment | undefined = environment; current !== undefined; current = current.parent) {
+    if (current.classBody && current !== environment) continue;
     const kind = current.values.get(name);
     if (kind !== undefined) return kind;
   }
