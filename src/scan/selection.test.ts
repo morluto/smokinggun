@@ -29,6 +29,27 @@ describe("scan selection boundary", () => {
     expect("schemaVersion" in parseScanScope(["src/scan"])).toBe(false);
   });
 
+  it("routes dotted values with a path separator to path filters", () => {
+    expect(parseScanScope(["./"])).toEqual(parseScanScope(["."]));
+    expect(parseScanScope(["./,src"])).toMatchObject({code: "invalid-scan-scope"});
+    for (const [filter, file] of [
+      ["././src", "src/index.ts"],
+      [".github/./workflows", ".github/workflows/script.js"],
+      [".storybook/", ".storybook/main.ts"],
+      [".\\src\\\\scan", "src/scan/selection.ts"],
+    ] as const) {
+      const scope = parseScanScope([filter]);
+      if ("schemaVersion" in scope) throw new Error(scope.message);
+      expect(matchesScanScope(scope, file)).toBe(true);
+      expect(matchesScanScope(scope, "other/main.ts")).toBe(false);
+    }
+    expect(parseScanScope([".ts"])).toEqual({
+      _tag: "FilteredScanRoot",
+      filters: [{_tag: "ExtensionFilter", extension: ".ts"}],
+    });
+    expect(parseScanScope(["./../x"])).toMatchObject({code: "invalid-scan-scope"});
+  });
+
   it("matches every supported C and C++ source extension", () => {
     for (const extension of [".h", ".cc", ".cxx", ".hpp", ".hh"])
       expect("schemaVersion" in parseScanScope([extension])).toBe(false);
