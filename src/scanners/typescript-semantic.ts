@@ -155,9 +155,8 @@ function scanPreparedTypeScript(
             : undefined;
         const nextDepth = loopDepth + (isLoop(node) ? 1 : 0);
         if (loopDepth > 0 && ts.isCallExpression(node)) {
-          const name = callName(node);
+          const {name, receiver} = collectionCall(node);
           if (name !== undefined && collectionOperationNames.has(name)) {
-            const receiver = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression : undefined;
             const receiverType =
               receiver === undefined ? undefined : checker.typeToString(checker.getTypeAtLocation(receiver));
             const typed = receiverType !== undefined && collectionTypePattern.test(receiverType);
@@ -288,16 +287,24 @@ function workerFailureProblem(cause: unknown): ProblemV1 {
   };
 }
 
+function isWrapper(node: ts.Node) {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  );
+}
+
+function unwrap(expression: ts.Expression): ts.Expression {
+  while (isWrapper(expression)) expression = expression.expression;
+  return expression;
+}
+
 function functionDepth(node: ts.Node, depth: number): number {
   let expression = node;
-  while (
-    ts.isParenthesizedExpression(expression.parent) ||
-    ts.isAsExpression(expression.parent) ||
-    ts.isSatisfiesExpression(expression.parent) ||
-    ts.isTypeAssertionExpression(expression.parent) ||
-    ts.isNonNullExpression(expression.parent)
-  )
-    expression = expression.parent;
+  while (isWrapper(expression.parent)) expression = expression.parent;
   const member = expression.parent;
   if (
     ts.isPropertyAccessExpression(member) &&
@@ -305,6 +312,7 @@ function functionDepth(node: ts.Node, depth: number): number {
     (member.name.text === "call" || member.name.text === "apply")
   )
     return ts.isCallExpression(member.parent) && member.parent.expression === member ? depth : 0;
+  if (ts.isNewExpression(member) && ts.isFunctionExpression(node) && member.expression === expression) return depth;
   const call = member;
   if (!ts.isCallExpression(call)) return 0;
   if (call.expression === expression) return depth;
@@ -364,10 +372,17 @@ function makeFinding(
   };
 }
 
-function callName(node: ts.CallExpression): string | undefined {
-  if (ts.isPropertyAccessExpression(node.expression)) return node.expression.name.text;
-  if (ts.isIdentifier(node.expression)) return node.expression.text;
-  return undefined;
+function collectionCall(node: ts.CallExpression) {
+  const callee = unwrap(node.expression);
+  if (ts.isPropertyAccessExpression(callee)) {
+    const name = callee.name.text;
+    if (name === "call" || name === "apply") {
+      const target = unwrap(callee.expression);
+      if (ts.isPropertyAccessExpression(target)) return {name: target.name.text, receiver: node.arguments[0]};
+    }
+    return {name, receiver: callee.expression};
+  }
+  return {name: ts.isIdentifier(callee) ? callee.text : undefined, receiver: undefined};
 }
 
 function isLoop(node: ts.Node): boolean {

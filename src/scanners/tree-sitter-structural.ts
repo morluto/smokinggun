@@ -62,7 +62,7 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
       );
     if (loopDepth > 0) {
       if (callTypes.has(node.type)) {
-        const callee = findCalleeName(node);
+        const callee = findCalleeName(node, javascript);
         if (callee !== undefined) {
           if (isSortMethod(callee)) {
             add(
@@ -143,14 +143,24 @@ function collectFindings(root: Node, path: string): ReadonlyArray<FindingV2> {
 }
 
 /** Extract the callee identifier from a call-expression node. */
-function findCalleeName(node: Node): string | undefined {
-  const callee =
+function findCalleeName(node: Node, javascript: boolean): string | undefined {
+  let callee =
     node.childForFieldName("function") ??
     node.childForFieldName("name") ??
     node.childForFieldName("method") ??
     node.childForFieldName("callee") ??
     node.namedChildren.find((child) => !isArgumentContainer(child.type));
   if (callee === undefined || callee.type === "subscript_expression") return undefined;
+  if (javascript) callee = unwrap(callee);
+  if (javascript && callee.type === "member_expression") {
+    const method = callee.childForFieldName("property")?.text;
+    if (method === "call" || method === "apply") {
+      const object = callee.childForFieldName("object");
+      const target = object && unwrap(object);
+      return target?.type === "member_expression" ? target.childForFieldName("property")?.text : undefined;
+    }
+    return method;
+  }
   // A receiver named "map" or "sort" says nothing about the invoked method.
   return lastIdentifier(callee);
 }
@@ -205,6 +215,15 @@ const expressionWrappers = new Set([
   "non_null_expression",
 ]);
 
+function unwrap(node: Node): Node {
+  while (expressionWrappers.has(node.type)) {
+    const child = node.namedChildren.find((n) => !n.isExtra && n.type !== "type_arguments");
+    if (!child) break;
+    node = child;
+  }
+  return node;
+}
+
 function functionDepth(node: Node, depth: number): number {
   let expression = node;
   while (expression.parent && expressionWrappers.has(expression.parent.type)) expression = expression.parent;
@@ -218,6 +237,12 @@ function functionDepth(node: Node, depth: number): number {
       ? depth
       : 0;
   }
+  if (
+    parent?.type === "new_expression" &&
+    node.type === "function_expression" &&
+    parent.childForFieldName("constructor")?.id === expression.id
+  )
+    return depth;
   if (parent?.type === "call_expression" && parent.childForFieldName("function")?.id === expression.id) return depth;
   if (parent?.type !== "arguments" || parent.namedChildren.find((child) => !child.isExtra)?.id !== expression.id)
     return 0;
