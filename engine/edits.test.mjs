@@ -22,12 +22,17 @@ test("seeded edit sequences agree with clean scans through cycles and file repla
     fc.asyncProperty(fc.array(change, {minLength: 3, maxLength: 8}), async (changes) => {
       const files = new Map();
       const session = new Session();
-      for (const {path, deps, text} of changes) {
-        if (text === null) files.delete(path);
-        else files.set(path, {path, source: deps.map((dep) => 'import "./' + dep + '";\n').join("") + text});
-        const input = [...files.values()].reverse();
-        const {results} = await session.update(input, {workers: 2});
-        for (const [i, f] of input.entries()) assert.deepEqual(results[i], await scanWithTreeSitter(f.path, f.source));
+      try {
+        for (const {path, deps, text} of changes) {
+          if (text === null) files.delete(path);
+          else files.set(path, {path, source: deps.map((dep) => 'import "./' + dep + '";\n').join("") + text});
+          const input = [...files.values()].reverse();
+          const {results} = await session.update(input, {workers: 2});
+          for (const [i, f] of input.entries())
+            assert.deepEqual(results[i], await scanWithTreeSitter(f.path, f.source));
+        }
+      } finally {
+        session.close();
       }
     }),
     {seed: 15031, numRuns: 24},

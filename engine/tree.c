@@ -1,6 +1,6 @@
 // One parser, input buffer and live tree per worker process.
-// Frames contain a grammar name and byte length, then exactly that many UTF-8
-// bytes.
+// Frame header: grammar, slot, start, old end (UINT32_MAX for replacement),
+// payload length.
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,8 +9,9 @@
 
 #define GRAMMARS(X)                                                            \
   X(c)                                                                         \
-  X(c_sharp) X(cpp) X(go) X(java) X(javascript) X(kotlin) X(php) X(python)     \
-      X(ruby) X(rust) X(swift) X(tsx) X(typescript)
+  X(c_sharp)                                                                   \
+  X(cpp) X(go) X(java) X(javascript) X(kotlin) X(php) X(python) X(ruby)        \
+      X(rust) X(swift) X(tsx) X(typescript)
 #define DECLARE(g) extern const TSLanguage *tree_sitter_##g(void);
 GRAMMARS(DECLARE)
 
@@ -19,6 +20,7 @@ static TSTree *tree;
 static TSTreeCursor cursor;
 static TSNode node;
 static char *source;
+static char *scratch;
 static uint32_t depth;
 static bool js;
 
@@ -30,26 +32,91 @@ static const TSLanguage *language(const char *name) {
   return NULL;
 }
 
-int32_t sg_read(void) {
-  char line[80], name[32];
+// Slot zero is for one-shot or oversized inputs. Other slots are assigned by
+// the host, which owns the corresponding UTF-8 prefix/suffix calculation.
+enum { SLOTS = 16, MAX_CACHE_BYTES = 65536, MAX_INPUT = 64 * 1024 * 1024 };
+typedef struct {
+  TSTree *tree;
+  char *bytes;
   unsigned length;
+} Document;
+static Document documents[SLOTS + 1];
+static Document *current;
+static bool incremental, python;
+
+static TSPoint point_after(TSPoint point, const char *bytes, unsigned start,
+                           unsigned end) {
+  for (unsigned i = start; i < end; i++) {
+    if (bytes[i] == '\n') {
+      point.row++;
+      point.column = 0;
+    } else
+      point.column++;
+  }
+  return point;
+}
+
+static void release(Document *doc) {
+  if (doc->tree)
+    ts_tree_delete(doc->tree);
+  free(doc->bytes);
+  *doc = (Document){0};
+}
+
+int32_t sg_read(void) {
+  char line[96], name[32];
+  unsigned slot, start, end, length;
   if (!fgets(line, sizeof line, stdin))
     return feof(stdin) ? 0 : -1;
-  if (sscanf(line, "%31s %u", name, &length) != 2 || length > 64 * 1024 * 1024)
+  if (sscanf(line, "%31s %u %u %u %u", name, &slot, &start, &end, &length) !=
+          5 ||
+      slot > SLOTS || length > MAX_INPUT)
     return -1;
-  source = malloc((size_t)length + 1);
-  if (!source || fread(source, 1, length, stdin) != length)
-    return -1;
+  const TSLanguage *lang = language(name);
   if (!parser)
     parser = ts_parser_new();
-  const TSLanguage *lang = language(name);
   if (!lang || !parser || !ts_parser_set_language(parser, lang))
     return -1;
+  current = &documents[slot];
+  incremental = end != UINT32_MAX;
+  if (!incremental) {
+    if (start)
+      return -1;
+    release(current);
+    end = 0;
+  } else if (!slot || !current->tree ||
+             ts_tree_language(current->tree) != lang || start > end ||
+             end > current->length)
+    return -1;
+  unsigned suffix = current->length - end, total = start + length + suffix;
+  if (total > (slot ? MAX_CACHE_BYTES : MAX_INPUT))
+    return -1;
+  source = malloc((size_t)total + 1);
+  if (!source || fread(source + start, 1, length, stdin) != length)
+    return -1;
+  source[total] = 0;
+  if (incremental) {
+    memcpy(source, current->bytes, start);
+    memcpy(source + start + length, current->bytes + end, suffix);
+    TSPoint begin = point_after((TSPoint){0, 0}, source, 0, start);
+    TSInputEdit edit = {start,
+                        end,
+                        start + length,
+                        begin,
+                        point_after(begin, current->bytes, start, end),
+                        point_after(begin, source, start, start + length)};
+    ts_tree_edit(current->tree, &edit);
+  }
+  tree = ts_parser_parse_string(parser, current->tree, source, total);
+  release(current);
+  if (!tree) {
+    free(source);
+    return -1;
+  }
+  *current = (Document){tree, source, total};
   js = !strcmp(name, "javascript") || !strcmp(name, "typescript") ||
        !strcmp(name, "tsx");
-  tree = ts_parser_parse_string(parser, NULL, source, length);
-  if (!tree)
-    return -1;
+  python = !strcmp(name, "python");
   node = ts_tree_root_node(tree);
   cursor = ts_tree_cursor_new(node);
   depth = 0;
@@ -58,12 +125,16 @@ int32_t sg_read(void) {
 
 void sg_finish(int32_t status) {
   ts_tree_cursor_delete(&cursor);
-  ts_tree_delete(tree);
-  free(source);
-  printf("=%d\n", status);
+  if (current == documents)
+    release(current);
+  printf("=%d %d\n", status, incremental);
+  fflush(stdout);
 }
 
 void sg_close(void) {
+  free(scratch);
+  for (unsigned i = 0; i <= SLOTS; i++)
+    release(&documents[i]);
   if (parser)
     ts_parser_delete(parser);
 }
@@ -203,4 +274,47 @@ const char *sg_callback(void) {
     return "";
   TSNode fn = field(call, "function");
   return ts_node_is_null(fn) ? "" : identifier(field(fn, "property"), false);
+}
+
+// Identifier views are consumed immediately by Blood's CStr.to_str().
+// The parser only sees the immutable input before traversal starts.
+bool sg_python(void) { return python; }
+static size_t capacity;
+static const char *name_of(TSNode n) {
+  if (!is(n, "identifier"))
+    return "";
+  unsigned start = ts_node_start_byte(n), length = ts_node_end_byte(n) - start;
+  if (length >= capacity) {
+    char *next = realloc(scratch, (size_t)length + 1);
+    if (!next)
+      abort();
+    scratch = next;
+    capacity = (size_t)length + 1;
+  }
+  memcpy(scratch, source + start, length);
+  scratch[length] = 0;
+  return scratch;
+}
+const char *sg_name(void) { return name_of(node); }
+const char *sg_rhs(void) {
+  TSNode right = field(node, "right");
+  if (ts_node_is_null(right))
+    return "";
+  if (is(right, "call")) {
+    const char *name = name_of(field(right, "function"));
+    if (!strcmp(name, "set") || !strcmp(name, "frozenset") ||
+        !strcmp(name, "dict") || !strcmp(name, "list") ||
+        !strcmp(name, "tuple"))
+      return name;
+    return "";
+  }
+  return ts_node_type(right);
+}
+uint32_t sg_arity(void) { return ts_node_child_count(node); }
+const char *sg_operand(uint32_t i) {
+  TSNode op = ts_node_child(node, i);
+  if (!is(op, "in") && !is(op, "not in"))
+    return "";
+  const char *name = name_of(ts_node_child(node, i + 1));
+  return *name ? name : "?";
 }

@@ -1,4 +1,26 @@
-# Evaluation of the Blood prototype
+# Persistent worker evaluation
+
+Compared with [5305448](https://github.com/morluto/smokinggun/commit/53054484f83a86b209ef25cfdf80c2f36dad74de), on the same 3,054-file Django snapshot. The host, worker count (four) and captured strings were held fixed. Each sequence started with an initial scan and a no-op refresh. The first edit appended a sort inside a loop to django/apps/config.py. The next four changed one ASCII digit in its comment. Samples include hashing, worker time and returning copied results. They exclude filesystem discovery. The native session also returns Python semantic results. Source byte counts exclude protocol headers.
+
+| Metric | Earlier engine | Persistent engine |
+|---|---:|---:|
+| Files parsed per edit | 2,097 | 1 |
+| Median of five edits | 1,602.43 ms | 62.44 ms |
+| Source payload on first edit | 19,150,159 B | 11,506 B |
+| Source payload on subsequent edits | 19,150,159 B | 1 B |
+| Unchanged snapshot | 87.99 ms | 68.24 ms |
+
+The median improvement was 25.7× on this high fan-out edit. The first edit missed the bounded tree cache. Four subsequent edits reused a tree. Hashing and copying results still scale with the snapshot. These measurements do not include optional call analysis or imply a similar speedup for arbitrary repositories.
+
+[Session results](django-session.json) and [corpus results](session-parity.json) show zero differences against the original TypeScript implementation across 20,963 structural inputs and 2,952 Python semantic inputs. The nine Python files outside Django were in VS Code. Each edited Django result was checked against the reference scanner on the changed file and the unchanged reference results elsewhere. See [instructions](../README.md) for the test harnesses.
+
+## Call analysis
+
+The ESLint runtime profile produced [238 candidate call sites](eslint-calls.json) in 444 JS/TS files. The checker resolved 2,974 direct calls under the supported rules and left 8,929 unresolved. This is partial coverage. In [accessor-pairs.js](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/accessor-pairs.js#L241), the accessor search calls areEqualKeys, which invokes areEqualTokenLists on two arrays. Its loop at line 47 can inspect every token when lengths agree. String keys avoid that loop. This is a concrete path to investigate, with no evidence here of runtime frequency.
+
+---
+
+# Historical evaluation of the first Blood prototype
 
 The baseline is [7e00882](https://github.com/morluto/smokinggun/commit/7e008828ec3abc88b5f53ebedeb18689a3b76554). The runs use the same source text in both implementations, with independent builds of the TypeScript detector and native worker. The original finding constructor supplied the baseline's messages and IDs. The candidate exposes the same presentation code in a common factory. The worker performs its own rule selection.
 

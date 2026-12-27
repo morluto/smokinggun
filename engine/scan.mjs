@@ -1,17 +1,26 @@
 import {createHash} from "node:crypto";
+import {parseArgs} from "node:util";
 import {entireScanRoot, parseScannerSelection} from "../dist/scan/selection.js";
 import {scanNative} from "./repository.mjs";
 
-const root = process.argv[2];
-if (!root) throw new Error("Usage: node engine/scan.mjs ROOT [WORKERS]");
-const {report} = await scanNative(
+const {positionals, values} = parseArgs({
+  allowPositionals: true,
+  options: {python: {type: "boolean"}, calls: {type: "boolean"}},
+});
+const [root, workers] = positionals;
+if (!root || positionals.length > 2) throw new Error("Usage: node engine/scan.mjs ROOT [WORKERS] [--python] [--calls]");
+const scanners = values.python ? ["structural", "python-semantic"] : ["structural"];
+const {report, hotspots, callCoverage} = await scanNative(
   root,
   {
     scope: entireScanRoot(),
-    selection: parseScannerSelection(["structural"]),
-    configDigest: createHash("sha256").update("blood-engine:structural:runtime:v1").digest("hex"),
+    selection: parseScannerSelection(scanners),
+    configDigest: createHash("sha256")
+      .update("blood-engine:" + scanners.join(",") + ":runtime:v1")
+      .digest("hex"),
   },
-  {workers: Number(process.argv[3] ?? 4)},
+  {workers: Number(workers ?? 4), calls: values.calls},
 );
-console.log(JSON.stringify(report));
-if (report.coverage.some((entry) => entry.parseStatus !== "complete")) process.exitCode = 3;
+console.log(JSON.stringify(values.calls ? {report, hotspots, callCoverage} : report));
+if (report.coverage.some((entry) => entry.parseStatus !== "complete") || callCoverage?.skippedSyntax.length)
+  process.exitCode = 3;

@@ -62,8 +62,9 @@ test("cross product of loop contexts, call shapes and receiver names", async () 
   assert.equal(files.length, 288);
 });
 
-test("reverse dependency closure survives cycles, edits, deletions, additions and cache mutation", async () => {
+test("file-local reuse survives cycles, edits, deletions, additions and cache mutation", async (t) => {
   const session = new Session();
+  t.after(() => session.close());
   const files = [
     {path: "a.ts", source: 'import "./b";'},
     {path: "b.ts", source: 'import "./a"; import "./c";'},
@@ -79,31 +80,30 @@ test("reverse dependency closure survives cycles, edits, deletions, additions an
   await check(files.map((f) => f.path));
   await check([]);
   files[2].source = "for (const x of xs) refs.find(f);";
-  await check(["a.ts", "b.ts", "c.ts"]);
+  await check(["c.ts"]);
   const [c] = files.splice(2, 1);
-  await check(["a.ts", "b.ts"]);
+  await check([]);
   files.push(c);
-  await check(["a.ts", "b.ts", "c.ts"]);
+  await check(["c.ts"]);
   await assert.rejects(session.update([...files, c]), /Duplicate/);
   await assert.rejects(session.update([...files, {path: "bad.xyz", source: ""}]), /Unsupported/);
   await assert.rejects(session.update(files, {signal: AbortSignal.abort()}));
   await check([]);
 });
 
-test("Python static imports and explicit graph replacement", async () => {
+test("Python imports do not invalidate local membership results", async (t) => {
   const files = [
     {path: "pkg/a.py", source: "from . import b"},
     {path: "pkg/b.py", source: "n = 1"},
     {path: "else.py", source: "x = 0"},
   ];
   const session = new Session();
+  t.after(() => session.close());
   await session.update(files);
   files[1].source = "n = 2";
-  assert.deepEqual((await session.update(files)).rescanned, ["pkg/a.py", "pkg/b.py"]);
-  const graph = new Map([["else.py", ["pkg/b.py"]]]);
-  await session.update(files, {graph});
+  assert.deepEqual((await session.update(files)).rescanned, ["pkg/b.py"]);
   files[1].source = "n = 3";
-  assert.deepEqual((await session.update(files, {graph})).rescanned, ["pkg/b.py", "else.py"]);
+  assert.deepEqual((await session.update(files)).rescanned, ["pkg/b.py"]);
 });
 
 test("repository reports match through the existing snapshot pipeline, including partial coverage", async () => {
@@ -123,7 +123,7 @@ test("repository reports match through the existing snapshot pipeline, including
     await writeFile(join(root, "ok.js"), "rows.map(x => refs.find(f));");
     await writeFile(join(root, "bad.py"), "if (");
     const oracle = await scanRepository(root, options);
-    const native = await scanNative(root, options, {session: new Session()});
+    const native = await scanNative(root, options);
     assert(oracle.report.coverage.some((r) => r.parseStatus === "partial"));
     assert(oracle.policyFindings.length);
     delete oracle.report.timings;

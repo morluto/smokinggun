@@ -1,6 +1,11 @@
 namespace hotspots
 
 extern service Tree {
+    fn python() -> bool = "sg_python"
+    fn name() -> std.ffi.CStr = "sg_name"
+    fn rhs() -> std.ffi.CStr = "sg_rhs"
+    fn arity() -> u32 = "sg_arity"
+    fn operand(i: u32) -> std.ffi.CStr = "sg_operand"
     fn read() -> i32 = "sg_read"
     fn finish(status: i32) = "sg_finish"
     fn close() = "sg_close"
@@ -61,8 +66,11 @@ fn classify(k: str) -> u32 needs { Tree } fails { std.Malformed } {
 @derive(Copy)
 struct Frame { repeated: bool, iterative: bool }
 
-fn scan() needs { Tree } fails { std.Malformed } {
+fn scan() needs { Tree } fails { std.Malformed, std.NotFound } {
     let js = Tree.js()
+    let python = Tree.python()
+    let flow = Flow {scopes: [Map.new()],scope_depths:[],pending:[]}
+    let states: Vec<PythonFrame> = [PythonFrame {}]
     let stack: Vec<Frame> = [Frame { repeated: false, iterative: false }]
     loop {
         let depth = Tree.next().to_u64()
@@ -74,6 +82,10 @@ fn scan() needs { Tree } fails { std.Malformed } {
             let owner = Tree.callback().to_str()?
             if owner != "()" { repeated = iterates(owner) }
         }
+        if python {
+            let state = python_step(mut flow, states[depth-1], depth, k, repeated)?
+            if depth == states.len() { states.push(state) } else { states[depth] = state }
+        }
         let iterative = is_loop(k)
         if repeated {
             let rule: u32 = if iterative { 1 } else { classify(k)? }
@@ -84,7 +96,7 @@ fn scan() needs { Tree } fails { std.Malformed } {
     }
 }
 
-pub fn main() -> u8 fails { std.Malformed } {
+pub fn main() -> u8 fails { std.Malformed, std.NotFound } {
     provide { Tree } {
         defer Tree.close()
         loop {
