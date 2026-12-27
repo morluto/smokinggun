@@ -14,13 +14,12 @@ export type SourceCaptureLimits = {
   readonly maxTotalBytes: number;
 };
 
-/** Exact source bytes retained for analysis under their content digest. */
+/** Retain decoded source once. The digest and size describe the original bytes. */
 type CapturedSourceFile = {
   readonly _tag: "captured";
   readonly path: string;
   readonly digest: string;
   readonly size: number;
-  readonly bytes: Uint8Array;
   readonly text: string;
 };
 
@@ -149,7 +148,6 @@ async function captureFile(
       path,
       digest: createHash("sha256").update(bytes).digest("hex"),
       size: bytes.byteLength,
-      bytes,
       text,
     };
   } catch {

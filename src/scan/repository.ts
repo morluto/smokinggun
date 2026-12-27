@@ -261,9 +261,10 @@ export async function scanRepository(inputRoot: string, options: ScanOptions): P
     const captured = capturedSources.get(path);
     return captured === undefined ? [] : [{path, text: captured.text}];
   });
-  const semantic = runTypeScript
-    ? await scanTypeScriptSnapshot(pathRoot, semanticSources, options.signal)
-    : {state: "unavailable" as const, diagnostics: [], findings: []};
+  const semantic =
+    runTypeScript && semanticSources.length > 0
+      ? await scanTypeScriptSnapshot(pathRoot, semanticSources, options.signal)
+      : {state: "unavailable" as const, diagnostics: [], findings: []};
   findings.push(...semantic.findings);
   parseDiagnostics.push(...semantic.diagnostics);
   const pythonResults = [];

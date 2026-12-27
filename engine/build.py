@@ -4,11 +4,13 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 out = Path("build")
 runtime = out / "tree-sitter/lib"
-grammars = json.loads(Path("../grammar.lock.json").read_text())["grammars"]
+lock = json.loads(Path("../grammar.lock.json").read_text())
+grammars = lock["grammars"]
 sources = {g["source"]["repository"]: g["source"]["revision"] for g in grammars}
 sources["https://github.com/tree-sitter/tree-sitter.git"] = (
     "808e4b1fc06e269a107c4bd8bd936cc6fde18b00"
@@ -72,10 +74,33 @@ def swift_scanner(path):
     return patched
 
 
-def parser_sources():
+def patched_grammar(root, grammar, portable):
+    # Never patch the checkout. Both Blood builds and the standalone
+    # web-tree-sitter reference must use the same generated parser.
+    lang = grammar["language"]
+    dest = out / ("patched-" + lang)
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(root, dest, ignore=shutil.ignore_patterns(".git"))
+    patch = Path(grammar["source"]["patch"]).resolve()
+    subprocess.run(["patch", "-p1", "-F0", "-i", patch], cwd=dest, check=True)
+    version = subprocess.check_output(["tree-sitter", "--version"], text=True).split()[1]
+    if version != lock["generator"]["version"]:
+        raise ValueError("Install tree-sitter-cli " + lock["generator"]["version"])
+    subprocess.run(["tree-sitter", "generate", "--abi", str(grammar["abi"])], cwd=dest, check=True)
+    if portable:
+        from portable import build_reference
+
+        build_reference(dest, grammar)
+    return dest
+
+
+def parser_sources(portable):
     for grammar in grammars:
         lang = grammar["language"]
         root = out / Path(grammar["source"]["repository"]).stem
+        if "patch" in grammar["source"]:
+            root = patched_grammar(root, grammar, portable)
         if lang in ("typescript", "tsx", "php"):
             root /= lang
         for part in ("scanner", "parser"):
@@ -94,7 +119,7 @@ if __name__ == "__main__":
     args = cli.parse_args()
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         list(pool.map(checkout, sources))
-        files = [("runtime", runtime / "src/lib.c"), *parser_sources()]
+        files = [("runtime", runtime / "src/lib.c"), *parser_sources(args.portable)]
         if args.portable:
             from portable import build_portable
 

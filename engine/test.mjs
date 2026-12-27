@@ -26,11 +26,15 @@ test("pinned grammar corpus and partial coverage", async () => {
   files.push(
     {path: "empty.js", source: ""},
     {path: "utf8.tsx", source: "const view = <p>ß😀</p>;\r\nfor (const x of xs) ys.find(f);"},
+    {path: "broken.go", source: "package p\nfunc f() { x := new(42 + ) }"},
+    {path: "broken.rs", source: 'fn f() { let x = str!["x"; }'},
     {path: "broken.py", source: "for x in xs:\n    sorted(ys)\nif ("},
   );
   const expected = await parity(files);
-  assert.equal(expected.at(-1).coverage.status, "partial");
-  assert.equal(expected.at(-1).findings.length, 0);
+  for (const row of expected.slice(-3)) {
+    assert.equal(row.coverage.status, "partial");
+    assert.equal(row.findings.length, 0);
+  }
   assert(!expected.some((r) => r.coverage.status === "unavailable"));
 });
 

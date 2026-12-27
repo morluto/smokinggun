@@ -1,3 +1,74 @@
+# Loading only the grammars in the snapshot
+
+[Measurements, revisions and digests](worker-memory.json) compare the [first per-language build](https://github.com/morluto/smokinggun/commit/79308260d6c40b51f32ddebb32f6715624c16e47) against the [combined Blood worker](https://github.com/morluto/smokinggun/commit/891b9583db7386961fe9223c5ae6d2a073e5b7fd). Each row shows the median of three fresh-process scans per build on shared Linux, Node 24.24.0. The new build ran second, first, then second. The runtime profile selected the structural and Python scanners. Times include discovery, snapshot capture, workers and report assembly. They exclude CLI startup, TypeScript semantic analysis and the optional graph. Peak RSS covers the host and its threads.
+
+| Checkout | Discovered | Findings | Combined ms | Per language ms | Combined peak MiB | Per language peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| eslint | 454 | 212 | 1,354 | 1,061 | 295 | 187 |
+| django | 933 | 1,223 | 2,439 | 2,361 | 325 | 185 |
+| pandas | 422 | 742 | 2,522 | 2,548 | 577 | 414 |
+| vite | 1,255 | 272 | 1,998 | 1,131 | 350 | 197 |
+| TypeScript | 837 | 1,382 | 8,183 | 7,945 | 822 | 560 |
+| swift-syntax | 462 | 140 | 3,755 | 3,871 | 405 | 303 |
+| gin | 58 | 26 | 385 | 230 | 210 | 104 |
+| rails | 1,608 | 942 | 3,376 | 2,768 | 357 | 240 |
+| cargo | 355 | 570 | 2,017 | 1,797 | 308 | 200 |
+| vscode | 10,572 | 9,542 | 23,726 | 21,311 | 848 | 611 |
+
+All 30 pairs had identical source digests and serialized results after removing only report.timings. Each pass discovered 16,956 files with 15,051 findings. Peak RSS fell in every pair. Runtime varied with system load and the last pass overlapped some local tests. The new build was slower at the median on pandas and Swift Syntax. The npm archive grew from 3,851,311 to 4,679,759 bytes because each grammar links its own copy of the common runtime. The memory figures reflect the full change, including deferring compiler imports and retaining only decoded source strings.
+
+We repeated the two slower targets in four more pairs with no other local scans or tests running, alternating the order starting with the candidate. All eight digests matched. The pandas median changed from 2,300 to 2,033 ms and Swift Syntax from 3,392 to 3,662 ms. The new build was faster in two of four Swift pairs. The memory reduction repeated in all eight pairs. These small timing samples do not establish a uniform speedup.
+
+Build both revisions in separate trusted checkouts. Run from the candidate checkout with the same target revisions as the measurements. Only the two scanner builds are executed.
+
+```sh
+for order in 0 1 0; do
+  BLOOD_FIRST=$order node --max-old-space-size=1024 engine/benchmark-portable.mjs /path/to/baseline \
+    ../eslint ../django ../pandas ../vite ../TypeScript ../swift-syntax ../gin ../rails ../cargo ../vscode
+done
+```
+
+## Dividing small snapshots between workers
+
+Swift Syntax had 8,090,514 bytes of Swift and only 16,208 bytes of C. With an 8 MiB budget per worker all the Swift went to one worker. The final scheduler divides that budget between available workers when the entire snapshot fits in 8 MiB. Larger snapshots retain 8 MiB chunks to amortize startup costs. Individual files are never split.
+
+Four pairs per checkout compare the first per-language build to the revised scheduler on the same machine. The table shows medians. Reuse the command above with the first per-language build as baseline, the three roots below, and order 1, 0, 0, 1. See the split entries in the measurements.
+
+| Checkout | First ms | Revised ms | First peak MiB | Revised peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| django | 2,052 | 1,678 | 186 | 185 |
+| swift-syntax | 3,152 | 1,898 | 299 | 316 |
+| rails | 2,401 | 1,857 | 242 | 237 |
+
+All twelve results matched. A further pair per checkout against the combined worker, with the revised scheduler running first, matched all ten reports. The final entries record that single pass separately from the medians. Peak RSS fell on all ten checkouts. Vite, TypeScript and Cargo took longer in this pass. The sample does not isolate wall-clock regressions from host variation.
+
+## Rust and Go parser coverage
+
+The timings above predate the grammar patches. The [scheduler revision](https://github.com/morluto/smokinggun/commit/040d246d647f3c9ac4990b8162e0c51ead2eb102) is the baseline for this separate correctness check. Use the same Cargo and Gin revisions listed in worker-memory.json. Full capture includes test fixtures omitted by the runtime profile.
+
+| Full checkout | Files | Previous partial | Revised partial | Newly complete | Findings in newly complete files |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cargo | 1,399 | 532 | 48 | 484 | 48 |
+| Gin | 105 | 2 | 0 | 2 | 0 |
+
+The Rust grammar previously rejected a macro named str, as in [Cargo's tests](https://github.com/rust-lang/cargo/blob/547f5f31a464845475af9b51faf3260e3c292762/tests/testsuite/build.rs#L41). The Go grammar required a type in [new calls with initial values](https://go.dev/blog/go1.26). Both changes are in the grammar source used to generate the native parser, the bundled Blood module and the standalone reference parser. No error nodes are hidden. The remaining Cargo cases include malformed rustfix fixtures and scripts with embedded manifest front matter.
+
+All 970 files previously parsed completely retained identical ordered structural results. All 1,504 inputs agreed across native, portable and revised standalone parsers. The Rust and Go upstream parser suites passed 151 and 67 cases respectively. The SmokingGun corpus checks both recovered cases in files containing a known hotspot. Truncated macro delimiters and incomplete Go expressions still report partial coverage with no findings.
+
+To reproduce the full checkout comparison, use capture from engine.mjs, then compare the structural portion of scanBloodBatch and Session.update with scanWithTreeSitter from each build for every captured input. Compare coverage and ordered findings, including paths and line numbers. On the runtime profile, Cargo's structural parse status changed from partial to complete with 570 policy findings in both runs. Its revised report digest excluding timings is `94df71b6c018d8f037ce743feedb7b75cad90233ed78624747257ac5a28e6472`. The Gin runtime profile omits its two affected test files.
+
+## Named callback checks
+
+The optional native graph was run against ESLint, Vite and TypeScript with two workers and the runtime profile. Run `node --max-old-space-size=1280 engine/scan.mjs /path/to/checkout 2 --calls` in both builds. Structural reports excluding timings and call coverage counters matched. The table counts candidate chains. A change to the selected witness can replace a chain, so the difference between columns is not the number of new callback sites.
+
+| Checkout | Prior chains | Current chains | Named callback chains |
+| --- | ---: | ---: | ---: |
+| ESLint | 258 | 280 | 33 |
+| Vite | 209 | 216 | 7 |
+| TypeScript | 4,255 | 4,333 | 78 |
+
+One [ESLint filter](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/no-console.js#L221) passes isMemberAccessExceptAllowed, which calls isAllowed and [searches the allow list](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/no-console.js#L89). Actual costs depend on reference count, allow-list length and short circuiting. In contrast, [this lookup](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4cc2ab6cd57da2aa9a11/lib/rules/capitalized-comments.js#L199) compares at most two elements under ordinary built-in semantics. It no longer serves as a variable-length witness. TypeScript's Search.includes is a project interface member, so its name alone no longer implies a linear search. TypeScript crossed four program partitions and lib/typescript.js exceeded the graph input limit. The graph remains partial and these counts do not measure runtime.
+
 # Blood in the installed scanner
 
 [Raw timings, checkout revisions and report digests](portable.json) compare the default repository scanner against [fd37a33](https://github.com/morluto/smokinggun/commit/fd37a33aca8ebc8ae6c317284f43cbed37ba42ce). Each process measures one scan of the runtime profile with the structural and Python scanners selected. This includes discovery, source capture, analysis and report generation. It excludes CLI startup, JS/TS type checking and the optional call graph.

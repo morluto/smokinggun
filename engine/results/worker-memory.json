@@ -1,0 +1,334 @@
+{
+  "baseline": "891b9583db7386961fe9223c5ae6d2a073e5b7fd",
+  "node": "v24.24.0",
+  "flags": ["--max-old-space-size=1024"],
+  "candidateFirst": [false, true, false],
+  "reports": [
+    {
+      "repo": "eslint",
+      "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "files": 454,
+      "findings": 212,
+      "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+      "digest": "07da3d50852c0c098a04fb718870009ea9160d45bf236c97ac3506299b91ab03",
+      "ms": {
+        "before": [1652, 1354, 1034],
+        "blood": [960, 1366, 1061]
+      },
+      "peakKiB": {
+        "before": [301720, 295236, 312800],
+        "blood": [190860, 191084, 195020]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [1570],
+          "blood": [725]
+        },
+        "peakKiB": {
+          "before": [293708],
+          "blood": [209900]
+        }
+      }
+    },
+    {
+      "repo": "django",
+      "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "files": 933,
+      "findings": 1223,
+      "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
+      "digest": "ce8f7cd18ccc08404adecb356504c42100e662408709a9d8b30e7ea8faf9c774",
+      "ms": {
+        "before": [2435, 2439, 3234],
+        "blood": [2130, 2591, 2361]
+      },
+      "peakKiB": {
+        "before": [332324, 332584, 326684],
+        "blood": [190504, 184624, 189540]
+      },
+      "split": {
+        "candidateFirst": [true, false, false, true],
+        "ms": {
+          "before": [1927, 2337, 2014, 2089],
+          "blood": [1688, 1582, 1747, 1668]
+        },
+        "peakKiB": {
+          "before": [191528, 189576, 189632, 193592],
+          "blood": [189328, 192128, 188804, 187956]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2545],
+          "blood": [1729]
+        },
+        "peakKiB": {
+          "before": [313992],
+          "blood": [191316]
+        }
+      }
+    },
+    {
+      "repo": "pandas",
+      "revision": "f6b3856d5baf960c829c804278301d07d730e34d",
+      "files": 422,
+      "findings": 742,
+      "sourceDigest": "984ae5d8e856357c30db6193e8c2260525a999c8defab7adfffa2ce66238073b",
+      "digest": "010f747113c8f16587955fd719ef652560e78de57e757dc7095f37b8c34f0ff9",
+      "ms": {
+        "before": [2783, 2522, 2441],
+        "blood": [2309, 2548, 2636]
+      },
+      "peakKiB": {
+        "before": [609152, 590436, 581592],
+        "blood": [422092, 423768, 439196]
+      },
+      "recheck": {
+        "candidateFirst": [true, false, true, false],
+        "ms": {
+          "before": [2265, 2473, 2078, 2334],
+          "blood": [2307, 2049, 1868, 2016]
+        },
+        "peakKiB": {
+          "before": [579092, 560052, 611796, 565296],
+          "blood": [378616, 370120, 373328, 378160]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2565],
+          "blood": [2302]
+        },
+        "peakKiB": {
+          "before": [559748],
+          "blood": [401908]
+        }
+      }
+    },
+    {
+      "repo": "vite",
+      "revision": "744c1c3c6a98234674b51a081467c4c17e16337f",
+      "files": 1255,
+      "findings": 272,
+      "sourceDigest": "9f7edb671684f9eb78f4e0687f12e55d98b4c2ffcfd70d27edd6402fdcdaf549",
+      "digest": "cfc5c67da253eb338f03c4846acbd4e6efb3bcee76c5c0ed0eed9c1a08ea8487",
+      "ms": {
+        "before": [1998, 1248, 2267],
+        "blood": [962, 1235, 1131]
+      },
+      "peakKiB": {
+        "before": [358388, 360904, 357840],
+        "blood": [202192, 203184, 201824]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [1373],
+          "blood": [1443]
+        },
+        "peakKiB": {
+          "before": [358496],
+          "blood": [207280]
+        }
+      }
+    },
+    {
+      "repo": "TypeScript",
+      "revision": "c63de15a992d37f0d6cec03ac7631872838602cb",
+      "files": 837,
+      "findings": 1382,
+      "sourceDigest": "f411dbd160ba229df484be769922fed6849791aa653713ed8efe7f9aafafb571",
+      "digest": "6c58e4d44d25bcd4253ee624089f1d1033b506d8aa25a8123a3c5f00f2fb16db",
+      "ms": {
+        "before": [8489, 8183, 8032],
+        "blood": [8109, 7810, 7945]
+      },
+      "peakKiB": {
+        "before": [831992, 841512, 863476],
+        "blood": [573888, 568300, 586880]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [9056],
+          "blood": [9262]
+        },
+        "peakKiB": {
+          "before": [832540],
+          "blood": [561920]
+        }
+      }
+    },
+    {
+      "repo": "swift-syntax",
+      "revision": "54fe234b7946bc74195d6143fa903ed28b0eba2c",
+      "files": 462,
+      "findings": 140,
+      "sourceDigest": "bb1d46976807c7095718dc6281362c8188bc141c75dadebe68339741d7224756",
+      "digest": "a46000a2af0d6efdda32cafe76950a7b731ce06735b5d3318fce9d7887cc388a",
+      "ms": {
+        "before": [3755, 3103, 3996],
+        "blood": [3871, 3510, 4093]
+      },
+      "peakKiB": {
+        "before": [430980, 414748, 413432],
+        "blood": [309408, 309780, 318608]
+      },
+      "recheck": {
+        "candidateFirst": [true, false, true, false],
+        "ms": {
+          "before": [3738, 3146, 3448, 3336],
+          "blood": [3507, 3962, 3816, 3117]
+        },
+        "peakKiB": {
+          "before": [436416, 435864, 438864, 436916],
+          "blood": [305148, 304488, 306400, 299292]
+        }
+      },
+      "split": {
+        "candidateFirst": [true, false, false, true],
+        "ms": {
+          "before": [3336, 3019, 3284, 2724],
+          "blood": [2133, 1985, 1725, 1811]
+        },
+        "peakKiB": {
+          "before": [316680, 310160, 301700, 296580],
+          "blood": [325280, 321076, 328876, 319812]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2939],
+          "blood": [1807]
+        },
+        "peakKiB": {
+          "before": [431120],
+          "blood": [316784]
+        }
+      }
+    },
+    {
+      "repo": "gin",
+      "revision": "83c3daf63456e7c05774e27678c345cad2f11a8d",
+      "files": 58,
+      "findings": 26,
+      "sourceDigest": "609d192b3553f3fda9031628a1158956281d3206ff1b168a18dbc764105cc7a2",
+      "digest": "84775787a873e5f388fba7cd52891e311ee816ff13c074235046e7a7ca41e6dc",
+      "ms": {
+        "before": [426, 346, 385],
+        "blood": [236, 230, 218]
+      },
+      "peakKiB": {
+        "before": [244032, 214332, 214800],
+        "blood": [106788, 106076, 105624]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [324],
+          "blood": [206]
+        },
+        "peakKiB": {
+          "before": [239820],
+          "blood": [106508]
+        }
+      }
+    },
+    {
+      "repo": "rails",
+      "revision": "c77b079c0b7480fa662e6afbffa124ed39c0730e",
+      "files": 1608,
+      "findings": 942,
+      "sourceDigest": "a981341e7382012f7211ed9e45415cfcdd3c0213969af94fff530af6c2c77a13",
+      "digest": "bdd0ff71584b577a5a5068686fc3c91bd8da3c838826c9bac47b6733a4e29a1d",
+      "ms": {
+        "before": [3559, 3376, 3138],
+        "blood": [3239, 2492, 2768]
+      },
+      "peakKiB": {
+        "before": [365504, 371360, 358768],
+        "blood": [239872, 259320, 245924]
+      },
+      "split": {
+        "candidateFirst": [true, false, false, true],
+        "ms": {
+          "before": [2358, 2402, 2459, 2400],
+          "blood": [1814, 2123, 1629, 1899]
+        },
+        "peakKiB": {
+          "before": [247324, 247592, 243780, 247580],
+          "blood": [241332, 243132, 244480, 241456]
+        }
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [2704],
+          "blood": [1865]
+        },
+        "peakKiB": {
+          "before": [368832],
+          "blood": [241764]
+        }
+      }
+    },
+    {
+      "repo": "cargo",
+      "revision": "547f5f31a464845475af9b51faf3260e3c292762",
+      "files": 355,
+      "findings": 570,
+      "sourceDigest": "b58ff7aefb9e981bc52bc5f8d7c6dda2edf4d038dc3627e2bfa833a1a8c2874d",
+      "digest": "e16924e946323fb8f05da2dc576bf5c8a5a59c1da9efbd5783a6fbf7716590a3",
+      "ms": {
+        "before": [2328, 2017, 1929],
+        "blood": [1743, 1797, 1916]
+      },
+      "peakKiB": {
+        "before": [328840, 311820, 315584],
+        "blood": [206040, 204848, 193592]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [1433],
+          "blood": [1699]
+        },
+        "peakKiB": {
+          "before": [314876],
+          "blood": [201500]
+        }
+      }
+    },
+    {
+      "repo": "vscode",
+      "revision": "dc8a5bd88b01231e5f400c2d6e9b15b80ba60e62",
+      "files": 10572,
+      "findings": 9542,
+      "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
+      "digest": "92991e0ab390d9bd54b2c026f2697f648a37f86c7b6766b7b494ed9e8dccea7f",
+      "ms": {
+        "before": [27117, 21366, 23726],
+        "blood": [21311, 20068, 27936]
+      },
+      "peakKiB": {
+        "before": [867712, 868692, 910488],
+        "blood": [630584, 625200, 604240]
+      },
+      "final": {
+        "candidateFirst": [true],
+        "ms": {
+          "before": [22496],
+          "blood": [19926]
+        },
+        "peakKiB": {
+          "before": [908032],
+          "blood": [638960]
+        }
+      }
+    }
+  ],
+  "candidate": "79308260d6c40b51f32ddebb32f6715624c16e47"
+}

@@ -41,15 +41,22 @@ function decode(language: string, path: string, {status, findings}: Row): Result
   return {coverage, findings: structural, ...(language === "python" ? {python: pythonResult(coverage, semantic)} : {})};
 }
 
-async function run(module: unknown, files: Input[], signal: AbortSignal): Promise<Result[]> {
+type Chunk = {language: string; size: number; indices: number[]; lengths: number[]};
+
+async function run(chunk: Chunk, files: readonly Input[], signal: AbortSignal): Promise<Result[]> {
   signal.throwIfAborted();
-  const workerData = files.map(({path, source}) => {
-    const language = grammarLanguageForPath(path);
-    if (!language) throw new Error("Unsupported Blood grammar for " + path);
-    return {language, source};
-  });
+  const {language, size, indices, lengths} = chunk;
+  const module = await loadBloodModule(language);
+  signal.throwIfAborted();
+  // A dedicated backing store can be transferred without cloning other files
+  // from Node's Buffer pool or detaching a caller's snapshot.
+  const bytes = Buffer.allocUnsafeSlow(size);
+  let offset = 0;
+  for (const i of indices) offset += bytes.write(files[i]!.source, offset);
+  if (offset !== size) throw new Error("Blood input size mismatch");
   const worker = new Worker(new URL("../../engine/portable.mjs", import.meta.url), {
-    workerData: {module, files: workerData},
+    workerData: {module, language, bytes, lengths},
+    transferList: [bytes.buffer],
     execArgv: [],
   });
   let abort: () => void = () => {};
@@ -62,8 +69,8 @@ async function run(module: unknown, files: Input[], signal: AbortSignal): Promis
       worker.once("messageerror", reject);
       worker.once("exit", (code) => reject(new Error("Blood worker exited without results (" + code + ")")));
     });
-    if (rows.length !== files.length) throw new Error("Blood worker result count mismatch");
-    return rows.map((row, i) => decode(workerData[i]!.language, files[i]!.path, row));
+    if (rows.length !== indices.length) throw new Error("Blood worker result count mismatch");
+    return rows.map((row, i) => decode(language, files[indices[i]!]!.path, row));
   } finally {
     signal.removeEventListener("abort", abort);
     await worker.terminate();
@@ -72,40 +79,53 @@ async function run(module: unknown, files: Input[], signal: AbortSignal): Promis
 
 /** Dispatch the captured inputs only. Never look up workers in the scan target. */
 export async function scanBloodBatch(
-  files: readonly Input[],
+  inputs: readonly Input[],
   signal?: AbortSignal,
 ): Promise<ReadonlyMap<string, Result>> {
   signal?.throwIfAborted();
-  if (!files.length) return new Map();
+  if (!inputs.length) return new Map();
+  // Bind paths to the exact strings measured before awaiting module loads.
+  let total = 0;
+  const files = inputs.map(({path, source}) => {
+    const size = Buffer.byteLength(source);
+    total += size;
+    return {path, source, size};
+  });
   const stop = new AbortController();
   const batchSignal = AbortSignal.any([stop.signal, AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
-  // Bound structured-clone traffic and the lifetime of high-water parser
-  // allocations. A single oversized file runs alone and is never split.
-  const chunks: {start: number; files: Input[]}[] = [];
+  const concurrency = Math.min(2, availableParallelism());
   const limit = 8 * 1024 * 1024;
-  let bytes = 0;
-  for (const [index, file] of files.entries()) {
-    const size = Buffer.byteLength(file.source);
-    if (!index || bytes + size > limit) {
-      bytes = 0;
-      chunks.push({start: index, files: []});
+  // A snapshot fitting in one chunk can leave a second core idle. Divide
+  // that budget between workers, keeping larger scans at the full limit
+  // to amortize startup. Each file stays intact even if it exceeds the limit.
+  const chunkLimit = total <= limit ? limit / concurrency : limit;
+  const chunks: Chunk[] = [];
+  const active = new Map<string, Chunk>();
+  for (const [index, {path, size}] of files.entries()) {
+    const language = grammarLanguageForPath(path);
+    if (!language) throw new Error("Unsupported Blood grammar for " + path);
+    let chunk = active.get(language);
+    if (!chunk || chunk.size + size > chunkLimit) {
+      chunk = {language, size: 0, indices: [], lengths: []};
+      active.set(language, chunk);
+      chunks.push(chunk);
     }
-    chunks.at(-1)!.files.push(file);
-    bytes += size;
+    chunk.indices.push(index);
+    chunk.lengths.push(size);
+    chunk.size += size;
   }
   try {
-    const module = await loadBloodModule();
     const results: Result[] = [];
     const pending = chunks.values();
     async function consume() {
       for (const chunk of pending) {
-        const rows = await run(module, chunk.files, batchSignal);
+        const rows = await run(chunk, files, batchSignal);
         rows.forEach((row, i) => {
-          results[chunk.start + i] = row;
+          results[chunk.indices[i]!] = row;
         });
       }
     }
-    await Promise.all(Array.from({length: Math.min(2, availableParallelism(), chunks.length)}, consume));
+    await Promise.all(Array.from({length: Math.min(concurrency, chunks.length)}, consume));
     batchSignal.throwIfAborted();
     return new Map(files.map(({path}, i) => [path, results[i]!]));
   } finally {

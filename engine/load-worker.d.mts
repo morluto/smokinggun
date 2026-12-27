@@ -1,1 +1,1 @@
-export function loadBloodModule(): Promise<unknown>;
+export function loadBloodModule(language: string): Promise<unknown>;

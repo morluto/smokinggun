@@ -7,6 +7,8 @@
 #include <string.h>
 #include <tree_sitter/api.h>
 
+// Portable builds specify one grammar per module. The native worker has all.
+#ifndef GRAMMARS
 #define GRAMMARS(X)                                                            \
   X(c)                                                                         \
   X(c_sharp)                                                                   \
@@ -15,6 +17,7 @@
   X(java)                                                                      \
   X(javascript)                                                                \
   X(kotlin) X(php) X(python) X(ruby) X(rust) X(swift) X(tsx) X(typescript)
+#endif
 #define DECLARE(g) extern const TSLanguage *tree_sitter_##g(void);
 GRAMMARS(DECLARE)
 

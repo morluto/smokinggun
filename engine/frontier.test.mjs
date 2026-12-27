@@ -728,3 +728,68 @@ test("large Python groups reuse bounded inputs and resolve imports across the re
   callee.source = "def walk(x): return sorted(x)";
   assert.deepEqual((await run()).hotspots, before.hotspots);
 });
+
+test("named iteration callbacks follow current bindings and skip custom methods and deferred bodies", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = [
+    'import {walk as lookup} from "./lib";',
+    "items.map(lookup);",
+    "items.map(x => lookup(x));",
+    "items.map(other, lookup);",
+    "function shadow(lookup) { items.map(lookup); }",
+    "function* later(x) { yield refs.find(x); } items.map(later);",
+    "class Custom { *map(fn) { yield fn(1); } }",
+    "new Custom().map(lookup); new Custom().map(x => lookup(x));",
+    "const local = (x) => lookup(x); items.some((local!));",
+    "const custom = { map(fn) { return 0; } }; custom.map(lookup);",
+  ].join("\n");
+  const lib = {path: "lib.ts", source: "export function walk(x) {return refs.includes(x)}"};
+  const files = [{path: "use.ts", source}, lib];
+  const first = await session.update(files, {calls: true});
+  assert.deepEqual(
+    first.hotspots.map((h) => [h.call.line, h.chain.map((fn) => fn.name), h.operation]),
+    [
+      [2, ["walk"], "includes"],
+      [3, ["walk"], "includes"],
+      [9, ["local", "walk"], "includes"],
+    ],
+  );
+  assert.deepEqual(first.hotspots[0].chain[0].dispatch, {kind: "iteration-callback", method: "map", candidates: 1});
+  lib.source = "export function walk(x) {return index.has(x)}";
+  assert.deepEqual((await session.update(files, {calls: true})).hotspots, []);
+});
+
+test("snapshot library signatures preserve variable-length scans and skip bounded literal lookups", async (t) => {
+  const session = new Session();
+  t.after(() => session.close());
+  const source = [
+    'function fixed(x) { return (["Block", "Line"] as const).includes(x); }',
+    "function dynamic(x) { return [...xs].indexOf(x); }",
+    "function typed(xs: string[], x: string) { return xs.lastIndexOf(x); }",
+    "while (active) { fixed(x); dynamic(x); typed(xs, x); }",
+    'function stringSearch(s: string) { return s.indexOf(":"); }',
+    "while (active) stringSearch(input);",
+    "function check(bytes: Uint8Array) {return bytes.includes(1)}",
+    "function custom(xs: LookupArray) {return xs.includes(1)}",
+    "while (active) {check(bytes); custom(xs);}",
+    "function run(xs: Float32Array) {xs.map(dynamic)}",
+  ].join("\n");
+  const signatures = `
+    interface Array<T> { lastIndexOf(x:T):number }
+    interface String { indexOf(x:string):number }
+    interface Uint8Array { includes(value:number):boolean }
+    interface LookupArray { includes(value:number):boolean }
+    interface Float32Array { map(f:Function):Float32Array }`;
+  const {hotspots} = await session.update(
+    [
+      {path: "index.ts", source},
+      {path: "lib.d.ts", source: signatures},
+    ],
+    {calls: true},
+  );
+  assert.deepEqual(
+    hotspots.map((h) => h.chain[0].name),
+    ["dynamic", "typed", "stringSearch", "check", "dynamic"],
+  );
+});

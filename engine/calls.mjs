@@ -5,12 +5,55 @@ import {relative} from "node:path";
 import {prepareSnapshotTypeScriptAnalysis} from "../dist/context/index.js";
 import {iterationMethods} from "../dist/scanners/loop-context.js";
 
-const operations = new Set([...iterationMethods, "includes", "indexOf", "lastIndexOf"]);
-function operation(node) {
+const lookups = new Set(["includes", "indexOf", "lastIndexOf"]);
+const collectionTypes = new Set([
+  "Array",
+  "ReadonlyArray",
+  "String",
+  "Map",
+  "ReadonlyMap",
+  "Set",
+  "ReadonlySet",
+  "Int8Array",
+  "Int16Array",
+  "Int32Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Uint16Array",
+  "Uint32Array",
+  "Float16Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+]);
+// noLib prevents implicit libraries, but the snapshot itself can contain
+// global library declarations (for example, TypeScript's lib.es5.d.ts).
+function librarySignature(decl) {
+  const parent = decl.parent;
+  return (
+    ts.isInterfaceDeclaration(parent) &&
+    collectionTypes.has(parent.name.text) &&
+    ts.isSourceFile(parent.parent) &&
+    parent.parent.isDeclarationFile &&
+    !ts.isExternalModule(parent.parent)
+  );
+}
+function operation(node, checker) {
   if (ts.isIterationStatement(node, false)) return "loop";
   if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
   const name = node.expression.name.text;
-  if (operations.has(name)) return name;
+  if (lookups.has(name)) {
+    let receiver = node.expression.expression;
+    while (wrapper(receiver)) receiver = receiver.expression;
+    // The built-in lookup on a fresh literal has a fixed comparison bound.
+    // Traversal still visits element expressions and call arguments.
+    if (ts.isArrayLiteralExpression(receiver) && !receiver.elements.some(ts.isSpreadElement)) return;
+  } else if (!iterationMethods.has(name)) return;
+  // Even when resolution cannot select a body, an overload or a generator
+  // declared by the project defeats inference from a method name alone.
+  const declarations = checker.getSymbolAtLocation(node.expression.name)?.declarations;
+  if (!declarations?.length || declarations.every(librarySignature)) return name;
 }
 
 function method(type, key) {
@@ -116,7 +159,7 @@ function directTarget(expr, checker) {
     return decl.initializer;
 }
 
-function enclosingCallback(fn, checker, children) {
+function enclosingCallback(fn, checker) {
   if (fn.asteriskToken) return;
   let expr = fn;
   while (wrapper(expr.parent)) expr = expr.parent;
@@ -131,16 +174,10 @@ function enclosingCallback(fn, checker, children) {
     return "immediate";
   if (!ts.isCallExpression(call)) return;
   if (call.expression === expr) return "immediate";
-  if (
-    call.arguments[0] === expr &&
-    ts.isPropertyAccessExpression(call.expression) &&
-    iterationMethods.has(call.expression.name.text) &&
-    !targetsOf(call, checker, children)
-  )
-    return "iteration";
+  if (call.arguments[0] === expr && iterationMethods.has(operation(call, checker))) return "iteration";
 }
 
-export function javascriptCalls(files, {root, location, record, witness, callCoverage}) {
+export function javascriptCalls(files, {root, location, record, recordCallback, witness, callCoverage}) {
   const input = prepareSnapshotTypeScriptAnalysis(
     root,
     files.map(({path, source}) => ({path, text: source})),
@@ -152,7 +189,7 @@ export function javascriptCalls(files, {root, location, record, witness, callCov
     const outerOwner = owner,
       outerRepeated = repeated;
     if (ts.isFunctionLike(node)) {
-      const callback = enclosingCallback(node, checker, children);
+      const callback = enclosingCallback(node, checker);
       if (callback === "iteration") repeated = true;
       else if (!callback) {
         owner = node;
@@ -160,12 +197,17 @@ export function javascriptCalls(files, {root, location, record, witness, callCov
       }
     }
     const targets = ts.isCallExpression(node) ? targetsOf(node, checker, children) : undefined;
-    if (owner && !targets && !witness.has(owner)) {
-      const name = operation(node);
-      if (name) witness.set(owner, {operation: name, sink: location(node)});
-    }
-    if (ts.isCallExpression(node))
+    const name = !targets && operation(node, checker);
+    if (name && owner && !witness.has(owner)) witness.set(owner, {operation: name, sink: location(node)});
+    if (ts.isCallExpression(node)) {
       record(node, owner, repeated, targets, ts.isIdentifier(node.expression) ? undefined : "receiver-type");
+      if (iterationMethods.has(name) && node.arguments.length) {
+        let arg = node.arguments[0];
+        while (wrapper(arg)) arg = arg.expression;
+        const callback = directTarget(arg, checker);
+        if (callback) recordCallback(arg, callback, name);
+      }
+    }
     const loop = ts.isIterationStatement(node, false);
     const setup = ts.isForStatement(node)
       ? node.initializer

@@ -1,6 +1,6 @@
 import {parentPort, workerData} from "node:worker_threads";
 import {z} from "zod";
-import {scanTypeScriptSnapshotSynchronously, scanTypeScriptSynchronously} from "./typescript-semantic.js";
+import {scanTypeScriptSnapshotSynchronously, scanTypeScriptSynchronously} from "./typescript-analysis.js";
 
 const workerInput = z.strictObject({
   root: z.string(),

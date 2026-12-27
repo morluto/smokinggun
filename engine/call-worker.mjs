@@ -56,8 +56,13 @@ function analyzeGroup({files, python}) {
       }
     }
   }
+  // A callback argument is an implicit repetition site, not another
+  // syntactic call. Keep the coverage counters about actual call nodes.
+  function recordCallback(call, target, method) {
+    sites.push({call, target, dispatch: {kind: "iteration-callback", method, candidates: 1}});
+  }
   if (python) pythonCalls(files, {record, witness, callCoverage});
-  else javascriptCalls(files, {root, location, record, witness, callCoverage});
+  else javascriptCalls(files, {root, location, record, recordCallback, witness, callCoverage});
   for (const target of witness.keys()) {
     for (const {owner, call, dispatch} of incoming.get(target) ?? []) {
       if (!witness.has(owner)) witness.set(owner, {target, call, dispatch});
@@ -91,6 +96,9 @@ function analyzeGroup({files, python}) {
                 ? "O(m n log n) if each sort costs O(n log n)"
                 : "O(m n) if each traversal costs O(n)",
           assumptions: [
+            ...(dispatch?.kind === "iteration-callback"
+              ? [`The receiver's ${dispatch.method} invokes its first argument as an iteration callback`]
+              : []),
             "m executions of the indicated operation through this call site",
             "n bounds the elements visited or sorted per execution",
             "The indicated implementation executes and the operation has the assumed cost",

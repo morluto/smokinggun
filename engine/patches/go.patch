@@ -1,0 +1,22 @@
+diff --git a/grammar.js b/grammar.js
+index 3648f02..a12dcf5 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -694 +694,5 @@ module.exports = grammar({
+-        field('function', alias(choice('new', 'make'), $.identifier)),
++        field('function', alias('new', $.identifier)),
++        field('arguments', alias($.new_argument_list, $.argument_list)),
++      ),
++      seq(
++        field('function', alias('make', $.identifier)),
+@@ -708,0 +713,10 @@ module.exports = grammar({
++    new_argument_list: $ => seq(
++      '(',
++      optional(seq(
++        choice($._type, $._expression),
++        repeat(seq(',', $._expression)),
++        optional(','),
++      )),
++      ')',
++    ),
++
