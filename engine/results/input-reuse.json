@@ -1,0 +1,172 @@
+{
+  "base": "fc7ac8f1424c0c884024a95a94241c93290fbb42",
+  "node": "24.24.0",
+  "platform": "Linux x64",
+  "cpus": 2,
+  "workers": 2,
+  "calls": false,
+  "warmupPerMode": 4,
+  "measurementsPerMode": 16,
+  "runs": [
+    {
+      "repo": "django/django",
+      "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "files": 911,
+      "edit": "django/apps/config.py",
+      "inputSha256": "82053600724c6b1ee25eee0a680d619df9cf908994da9cc698dcadda11425f59",
+      "resultsSha256": "2c070fb6b73cc6bfe755b56ff4b0ae1782d2c46f96d9edf837f70f7256aceb95",
+      "base": {
+        "peakHostKiB": [
+          114568,
+          107272
+        ],
+        "medianMs": {
+          "stable": 19.91,
+          "edited": 17.7,
+          "fresh": 17.02
+        },
+        "p90Ms": {
+          "stable": 35.48,
+          "edited": 23.08,
+          "fresh": 21.58
+        }
+      },
+      "new": {
+        "peakHostKiB": [
+          112096,
+          129740
+        ],
+        "medianMs": {
+          "stable": 8.75,
+          "edited": 10.8,
+          "fresh": 20.12
+        },
+        "p90Ms": {
+          "stable": 13.22,
+          "edited": 15.36,
+          "fresh": 24.06
+        }
+      }
+    },
+    {
+      "repo": "pandas-dev/pandas",
+      "revision": "f6b3856d5baf960c829c804278301d07d730e34d",
+      "files": 390,
+      "edit": ".agents/skills/pandas-review/scripts/fetch_context.py",
+      "inputSha256": "e92016a3cb39a22eb9f5403c127def3eabe80aaae3470a8afb42fd5eab089959",
+      "resultsSha256": "e6b695f74dec1761cda1d1c8557cca1575a5912439399a36424a15d9f7b5b32e",
+      "base": {
+        "peakHostKiB": [
+          131024,
+          131132
+        ],
+        "medianMs": {
+          "stable": 19.52,
+          "edited": 20.66,
+          "fresh": 18.98
+        },
+        "p90Ms": {
+          "stable": 30.45,
+          "edited": 23.59,
+          "fresh": 22.8
+        }
+      },
+      "new": {
+        "peakHostKiB": [
+          131000,
+          130952
+        ],
+        "medianMs": {
+          "stable": 5.03,
+          "edited": 6.8,
+          "fresh": 19.3
+        },
+        "p90Ms": {
+          "stable": 16.09,
+          "edited": 9.77,
+          "fresh": 22.02
+        }
+      }
+    },
+    {
+      "repo": "eslint/eslint",
+      "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "files": 454,
+      "edit": "Makefile.js",
+      "inputSha256": "178cd36332915fd72dc263bb6785cb14722ff0af4e1e554316ea3ef08f1a9f99",
+      "resultsSha256": "7bcff04b24b0aa0b7a46436de6e4c98861811db9b039fe42c21f7a1945f7f418",
+      "base": {
+        "peakHostKiB": [
+          78648,
+          77664
+        ],
+        "medianMs": {
+          "stable": 7.28,
+          "edited": 9.45,
+          "fresh": 6.45
+        },
+        "p90Ms": {
+          "stable": 8.85,
+          "edited": 10.51,
+          "fresh": 7.32
+        }
+      },
+      "new": {
+        "peakHostKiB": [
+          78256,
+          77872
+        ],
+        "medianMs": {
+          "stable": 2.91,
+          "edited": 3.92,
+          "fresh": 6.92
+        },
+        "p90Ms": {
+          "stable": 10.73,
+          "edited": 5.72,
+          "fresh": 8.37
+        }
+      }
+    },
+    {
+      "repo": "rust-lang/cargo",
+      "revision": "547f5f31a464845475af9b51faf3260e3c292762",
+      "files": 355,
+      "edit": "benches/benchsuite/benches/global_cache_tracker.rs",
+      "inputSha256": "eafc05f694348d99161f411ee46d8d254ad589a44e339d60b48e708dc59307de",
+      "resultsSha256": "cf1fe0a683c64dbc26de022833d48a3ede1f459090879cc1bdc490e084595ef3",
+      "base": {
+        "peakHostKiB": [
+          100536,
+          93016
+        ],
+        "medianMs": {
+          "stable": 10.68,
+          "edited": 10.71,
+          "fresh": 11.36
+        },
+        "p90Ms": {
+          "stable": 12.87,
+          "edited": 14.32,
+          "fresh": 18.9
+        }
+      },
+      "new": {
+        "peakHostKiB": [
+          102276,
+          102984
+        ],
+        "medianMs": {
+          "stable": 3.45,
+          "edited": 4.94,
+          "fresh": 10.16
+        },
+        "p90Ms": {
+          "stable": 5.46,
+          "edited": 6.71,
+          "fresh": 11.38
+        }
+      }
+    }
+  ]
+}
