@@ -1,7 +1,8 @@
 import {loadBloodModule} from "../../engine/load-worker.mjs";
 import {availableParallelism} from "node:os";
 import {Worker} from "node:worker_threads";
-import {grammarLanguageForPath, type ParseCoverage} from "../parsers/tree-sitter-runtime.js";
+import {grammarLanguageForPath} from "../source-languages.js";
+import type {ParseCoverage} from "../parsers/tree-sitter-runtime.js";
 import {
   pythonMembershipFinding,
   pythonResult,

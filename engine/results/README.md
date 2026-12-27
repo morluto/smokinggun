@@ -84,6 +84,50 @@ One [ESLint filter](https://github.com/eslint/eslint/blob/1f911d79da7333141dcb4c
 
 The complete serialized results matched after removing only report.timings. These are single runs on a shared Linux host, Node 24.24.0, each in a fresh process with the reference first. Filesystem caching and host load can affect timings. RSS includes the host and threads. The portable build used more peak memory in five of these six runs. At most two threads receive up to 8 MiB of source each, except a single larger file. This limits extra source copies. It does not cap tree or compiler memory.
 
+## TypeScript module and Kotlin script discovery
+
+[Measurements](source-coverage.json) compare the default runtime profile with the same checkouts at d9e0562. Each run used a fresh Node process pinned to two CPUs. Times and peak RSS are single observations, so they do not establish a speedup.
+
+| Checkout | Files analyzed before | Files analyzed after | New findings | New partial parses |
+| --- | ---: | ---: | ---: | ---: |
+| VS Code | 10,572 | 10,647 | 30 | 0 |
+| Ktor | 1,699 | 1,868 | 1 | 1 |
+| kotlinx.coroutines | 399 | 441 | 0 | 1 |
+| Vite | 1,253 | 1,256 | 0 | 0 |
+| Vitest | 614 | 615 | 0 | 0 |
+| ESLint | 454 | 454 | 0 | 0 |
+| Django | 933 | 933 | 0 | 0 |
+
+Use `scanRepository(root, {selection: parseScannerSelection(["structural"]), scope: entireScanRoot()})` after building each revision. Compare the full `policyFindings` array and partial-parse diagnostics after excluding the three added extensions. All 11,427 original findings and 246 original partial-parse diagnostics matched exactly. The digest covers `JSON.stringify` of the preserved findings in order. The two additional partial parses are Kotlin settings scripts.
+
+[VS Code](https://github.com/microsoft/vscode/blob/dc8a5bd88b01231e5f400c2d6e9b15b80ba60e62/extensions/copilot/script/setup/getEnv.mts#L80) searches environment keys for each input line. [Ktor](https://github.com/ktorio/ktor/blob/9e23fdd59899757c87b2c282f31adc4b849e7512/ktor-compiler-plugin/build.gradle.kts#L178-L182) searches classpath files for each library. Both are structural candidates. Actual runtime costs depend on input sizes and early exits.
+
+For a separate parity check, take regular files from `git ls-files -z '*.mts' '*.cts' '*.kts'` in the seven checkouts with tracked aliases, including Microsoft TypeScript. Hash `JSON.stringify` of the ordered array of `{path, source}` with UTF-8 source. Compare each native `Session.update` result and each structural entry from `scanBloodBatch` with `scanWithTreeSitter`. All 339 results matched, including three partial parses and 61 findings. This check includes auxiliary files excluded by the runtime profile.
+
+## Reusing source digests
+
+A native session can receive the same file objects on every keystroke. Rehashing all their strings consumed CPU even when no parser ran. For the last successful snapshot the session keeps a weak map from each input object to its exact text and digest. A hit requires both the same object and equal string content. Changes to the path still go through the path cache. A failed update never commits the new map. Closing the session discards it. Mutating a retained input object can keep its previous string alive until the next successful update or close.
+
+[Paired results](input-reuse.json) compare fc7ac8f and the revised session on Linux. We collected structural and Python results and disabled the optional call graph. Median times in milliseconds cover the complete update, including detached output copies. Discovery and validation are outside the timer.
+
+| Checkout | Files | Unchanged | One edit | Fresh wrappers |
+| --- | ---: | ---: | ---: | ---: |
+| Django | 911 | 19.91 → 8.75 | 17.70 → 10.80 | 17.02 → 20.12 |
+| pandas | 390 | 19.52 → 5.03 | 20.66 → 6.80 | 18.98 → 19.30 |
+| ESLint | 454 | 7.28 → 2.91 | 9.45 → 3.92 | 6.45 → 6.92 |
+| Cargo | 355 | 10.68 → 3.45 | 10.71 → 4.94 | 11.36 → 10.16 |
+
+Each case used four warmups followed by 16 measurements per process, running the two builds in both orders. All four snapshot digests and ordered result sequences matched across builds. Only the edited file was parsed on an edit. The other cases parsed zero files. Fresh objects miss the weak map and still pay for its bookkeeping. This optimization targets in-memory clients that reuse input objects. It does not speed up a one-shot CLI scan.
+
+Build both revisions. Run the following in fresh processes, once as written and once with the absolute path to the baseline's engine/incremental.mjs in INPUT_SESSION. Repeat in reverse order. The JSON includes the original input digest, a digest of the sequence of output digests, all 768 timings grouped by round, and process order. Each p90 is the 29th ordered sample out of 32. Peak RSS covers the benchmark host. The recorded runs loaded already captured inputs, while the reproduction command also includes capture in its process peak.
+
+```sh
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../django .py
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../pandas .py
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../eslint
+taskset -c 0,1 node engine/benchmark-inputs.mjs ../cargo
+```
+
 ## Swift file order
 
 The previous scanner returned one nested-loop finding on the first input and zero on the third, identical input. It reported the third parse as partial. The middle file is valid Swift with a raw string interpolation.

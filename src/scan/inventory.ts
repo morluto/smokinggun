@@ -4,7 +4,7 @@ import {readdir} from "node:fs/promises";
 import type {RepositoryInventoryV1} from "../protocol/index.js";
 import {comparePortable, portablePath} from "../paths.js";
 import {stableJson} from "../serialization.js";
-import {sourceLanguageForExtension} from "../scanners/structural-finding.js";
+import {extensionOf, sourceLanguageForExtension} from "../source-languages.js";
 import {isTestSourcePath} from "./profile.js";
 
 const manifestNames: Readonly<Record<string, string>> = {
@@ -72,9 +72,4 @@ export async function buildRepositoryInventory(
     ignored: [...ignored].sort(comparePortable),
   };
   return {...valueWithoutDigest, digest: createHash("sha256").update(stableJson(valueWithoutDigest)).digest("hex")};
-}
-
-function extensionOf(path: string): string {
-  const index = path.lastIndexOf(".");
-  return index < 0 ? "" : path.slice(index).toLowerCase();
 }
