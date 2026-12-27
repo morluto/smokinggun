@@ -1,8 +1,7 @@
 // Resolve symbols only inside the supplied snapshot. Never load a target's
 // tsconfig, implementation modules, plugins, or dependency declarations.
-import {pythonCalls} from "./python-calls.mjs";
 import ts from "typescript";
-import {relative, resolve} from "node:path";
+import {relative} from "node:path";
 import {prepareSnapshotTypeScriptAnalysis} from "../dist/context/index.js";
 import {iterationMethods} from "../dist/scanners/loop-context.js";
 
@@ -141,61 +140,7 @@ function enclosingCallback(fn, checker, children) {
     return "iteration";
 }
 
-// Bound compiler memory by grouping neighboring paths. A cut import has no
-// declaration in its program and must remain unresolved.
-export function analyzeCalls(files, limit = 8 * 1024 * 1024) {
-  const js = [],
-    python = [];
-  for (const file of files) {
-    if (/\.(?:[cm]?js|jsx|ts|tsx)$/i.test(file.path)) js.push(file);
-    else if (file.facts) python.push(file);
-  }
-  // Stable insertion order also breaks ties between shortest witnesses.
-  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  js.sort(byPath);
-  python.sort(byPath);
-  const hotspots = [];
-  const callCoverage = {
-    status: "partial",
-    files: 0,
-    skippedSyntax: [],
-    skippedOversize: [],
-    jsPartitions: 0,
-    resolved: 0,
-    unresolved: 0,
-    polymorphic: 0,
-    methodSites: 0,
-    scope:
-      "Snapshot candidates only. JS/TS calls crossing partitions, unknown runtime dispatch and unsupported Python bindings may be missing.",
-  };
-  let batch = [],
-    bytes = 0;
-  function flush() {
-    if (!batch.length) return;
-    callCoverage.jsPartitions++;
-    analyzeGroup(batch, hotspots, callCoverage, false);
-    batch = [];
-    bytes = 0;
-  }
-  for (const file of js) {
-    const size = Buffer.byteLength(file.source);
-    if (size > limit) {
-      callCoverage.skippedOversize.push(file.path);
-      continue;
-    }
-    if (bytes + size > limit) flush();
-    batch.push(file);
-    bytes += size;
-  }
-  flush();
-  if (python.length) analyzeGroup(python, hotspots, callCoverage, true);
-  return {hotspots, callCoverage};
-}
-
-// Propagate one shortest witness backwards. Each function enters the queue
-// once, even in a recursive component. No inferred execution counts.
-function analyzeGroup(files, hotspots, callCoverage, python) {
-  const root = resolve("snapshot");
+export function javascriptCalls(files, {root, location, record, witness, callCoverage}) {
   const input = prepareSnapshotTypeScriptAnalysis(
     root,
     files.map(({path, source}) => ({path, text: source})),
@@ -203,32 +148,6 @@ function analyzeGroup(files, hotspots, callCoverage, python) {
   const checker = input.program?.getTypeChecker();
   const children = new Map(),
     sources = [];
-  const incoming = new Map(),
-    witness = new Map(),
-    sites = [];
-  function location(node) {
-    if (node.path) return node;
-    const file = node.getSourceFile();
-    const {line, character} = file.getLineAndCharacterOfPosition(node.getStart(file));
-    return {path: relative(root, file.fileName).replaceAll("\\", "/"), line: line + 1, column: character + 1};
-  }
-  function record(call, owner, repeated, targets, kind) {
-    if (!targets?.length) {
-      callCoverage.unresolved++;
-      return;
-    }
-    callCoverage.resolved++;
-    if (kind) callCoverage.methodSites++;
-    if (targets.length > 1) callCoverage.polymorphic++;
-    const dispatch = kind ? {kind, candidates: targets.length} : undefined;
-    for (const target of targets) {
-      if (repeated) sites.push({call, target, dispatch});
-      if (owner) {
-        if (!incoming.has(target)) incoming.set(target, []);
-        incoming.get(target).push({owner, call, dispatch});
-      }
-    }
-  }
   function visit(node, owner, repeated, definition) {
     const outerOwner = owner,
       outerRepeated = repeated;
@@ -279,50 +198,4 @@ function analyzeGroup(files, hotspots, callCoverage, python) {
     indexClasses(file, checker, children);
   }
   for (const file of sources) visit(file, undefined, false);
-  if (python) pythonCalls(files, {record, witness, callCoverage});
-  for (const target of witness.keys()) {
-    for (const {owner, call, dispatch} of incoming.get(target) ?? []) {
-      if (!witness.has(owner)) witness.set(owner, {target, call, dispatch});
-    }
-  }
-  for (const {call, target, dispatch} of sites) {
-    if (!witness.has(target)) continue;
-    const chain = [];
-    let fn = target,
-      edge = dispatch;
-    for (;;) {
-      const step = witness.get(fn);
-      const name = fn.path ? fn.name : (fn.name?.getText() ?? fn.parent.name?.getText() ?? "<anonymous>");
-      chain.push({
-        name,
-        ...(edge ? {dispatch: edge} : {}),
-        ...location(fn.location ?? fn),
-        ...(step.call ? {callsAt: location(step.call)} : {}),
-      });
-      if (!step.target) {
-        hotspots.push({
-          call: location(call),
-          chain,
-          operation: step.operation,
-          sink: step.sink,
-          confidence: "candidate",
-          cost:
-            step.operation === "membership"
-              ? "O(m × lookup cost), container and hashing costs unknown"
-              : step.operation === "sorted" || step.operation === "sort" || step.operation === "toSorted"
-                ? "O(m n log n) if each sort costs O(n log n)"
-                : "O(m n) if each traversal costs O(n)",
-          assumptions: [
-            "m executions of the indicated operation through this call site",
-            "n bounds the elements visited or sorted per execution",
-            "The indicated implementation executes and the operation has the assumed cost",
-            "Other work and recursive multiplicity are not bounded here",
-          ],
-        });
-        break;
-      }
-      edge = step.dispatch;
-      fn = step.target;
-    }
-  }
 }

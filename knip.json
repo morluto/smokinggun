@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "engine/{benchmark,benchmark-calls,call-worker,test,edits.test,frontier.test,verify-session,verify-corpus,scan,check-reports}.mjs"
+    "engine/{benchmark,benchmark-calls,benchmark-reuse,call-worker,test,edits.test,frontier.test,verify-session,verify-corpus,scan,check-reports}.mjs"
   ],
   "ignore": ["fixtures/**", "engine/build/**"],
   "ignoreDependencies": ["verdaccio"],

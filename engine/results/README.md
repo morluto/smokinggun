@@ -1,3 +1,38 @@
+# Call analysis after a single edit
+
+[Measurements and output digests](call-reuse.json) compare with the merged [Blood engine at 43e75a2](https://github.com/morluto/smokinggun/commit/43e75a2342f938af778fb065b5a571b024234cbb). The optional session API ran on the normal runtime profile in separate Node 24 processes. Times include hashing, native work, graph construction, worker communication and copying results. Discovery, initial structural scanning and verification are outside the timer. No target code ran.
+
+| Checkout | Selected files | Edits | Baseline median | New median | Files in rebuilt groups per edit | Files sent with source per edit |
+| -------- | -------------: | ----: | --------------: | ---------: | -------------------------------: | ------------------------------: |
+| VS Code  |         10,572 |     2 |       80,012 ms | 6,257.5 ms |                              745 |                     745, then 1 |
+| Django   |            933 |     5 |          877 ms |      34 ms |                              911 |                               1 |
+| ESLint   |            454 |    18 |      2,485.5 ms | 1,539.5 ms |                              454 |    1 twice, then 454, repeating |
+
+The first graph, an unchanged refresh and every edit matched across builds for all 31 observations. Each digest covers the ordered structural results, Python map entries, hotspot chains and complete call coverage object. The harness alternately appends a repeated call to an expensive-looking operation and replaces it with an unrecognized operation in memory. It verifies the extra chain appears and disappears. Each edit reparsed one file. This exercises invalidation, without establishing that the model finds every real hotspot.
+
+VS Code’s first graph used 10,465 relevant files. Its two edits sent 8,384,966 and 23,586 source bytes. A different edit can shift many boundaries. ESLint has a single JS program, so each edit still requires a full program rebuild. Django relinks the Python graph using cached file-local summaries. In a separate nine-refresh check on VS Code the median unchanged time was 398 ms before and 405 ms after. Each run included at least one refresh above 900 ms. No speedup is claimed for unchanged snapshots.
+
+## Memory tradeoff
+
+The first implementation kept a warm compiler until idle. Over 18 ESLint edits peak host RSS reached 910,928 KiB. Retiring the worker after 8 MiB of cumulative JS/TS compilation brought that to 683,456 KiB. This is still 31% above the baseline of 523,200 KiB. Each restart required another full transfer. Mean edit time including these restarts was 1,724.5 ms versus 2,456.1 ms before. Peak host RSS includes worker threads and excludes native child processes. These sequential samples on a shared machine measure the selected edits only. They do not establish a general speedup.
+
+## Reproduction
+
+Build both revisions and check out the repository commits in the JSON. From the candidate engine directory, run the following pair for each checkout. The last two arguments are edit count and unchanged refresh count. Use the same Node version and heap limit on both sides.
+
+```sh
+compare_session() {
+  CALL_SESSION=/path/to/43e75a2/engine/incremental.mjs node --max-old-space-size=1536 benchmark-reuse.mjs "$@" > /tmp/before.json
+  CALL_EXPECTED=/tmp/before.json node --max-old-space-size=1536 benchmark-reuse.mjs "$@"
+}
+compare_session /path/to/vscode src/vs/base/common/uri.ts 2 1
+compare_session /path/to/django django/apps/config.py 5 1
+compare_session /path/to/eslint lib/rules/indent.js 18 1
+compare_session /path/to/vscode src/vs/base/common/uri.ts 0 9
+```
+
+The JSON stores per-run timings and counters in sample order. Digests, chain counts and native parse counts are shared after comparison. The two refresh arrays come from the separate unchanged run. The uncapped memory measurement is from the intermediate implementation, before adding the cumulative compilation limit.
+
 # Dispatch and integration checks
 
 [Raw parity results](main-parity.json) compare with a separately compiled [main at 4890de4](https://github.com/morluto/smokinggun/commit/4890de42def6049bdb375e9c1897335b55360dfa). All 20,963 ordered structural results and 2,952 Python semantic results matched. This includes 80 partial structural results. The oracle compares coverage, locations, identifiers and finding contents. The call graph is additional evidence and has no equivalent on main.

@@ -1,36 +1,36 @@
-import {Worker} from "node:worker_threads";
+import {CallWorker} from "./call-client.mjs";
 import {createHash} from "node:crypto";
 import {grammarLanguageForPath} from "../dist/parsers/tree-sitter-runtime.js";
+import {combineCalls, partitionCalls} from "./call-groups.mjs";
 import {Pool} from "./engine.mjs";
 
-// The compiler and graph traversal are synchronous. Keep them off the host
-// event loop so a timer or a session close can interrupt either phase.
-async function callGraph(snapshot, cache, signal) {
-  signal.throwIfAborted();
-  for (const file of snapshot) {
-    const {facts, structural} = cache.get(file.path).row;
-    if (facts) {
-      file.facts = facts;
-      file.complete = structural.coverage.status === "complete";
+async function updateCalls(snapshot, cache, previous, worker, stats, signal) {
+  const {groups, skippedOversize} = partitionCalls(snapshot, cache);
+  const next = new Map(),
+    pending = [];
+  stats.graphFiles = 0;
+  stats.graphBytes = 0;
+  stats.graphTransfers = 0;
+  for (const group of groups) {
+    const {files, python} = group;
+    const key = files[0].path;
+    // Cache entries are unique per path and replaced on text or fact changes.
+    // The host only retains those entries and the rendered group result.
+    const entries = files.map((f) => cache.get(f.path));
+    const old = previous?.get(key);
+    if (old && old.entries.length === entries.length && entries.every((entry, i) => entry === old.entries[i])) {
+      next.set(key, old);
+      continue;
     }
+    next.set(key, {entries, python});
+    pending.push(group);
+    stats.graphFiles += files.length;
   }
-  const worker = new Worker(new URL("./call-worker.mjs", import.meta.url), {
-    workerData: snapshot,
-    execArgv: [],
-  });
-  let abort;
-  try {
-    return await new Promise((resolve, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener("abort", abort, {once: true});
-      worker.once("message", resolve);
-      worker.once("error", reject);
-      worker.once("exit", (code) => reject(new Error("Call worker exited without a result (" + code + ")")));
-    });
-  } finally {
-    signal.removeEventListener("abort", abort);
-    await worker.terminate();
+  if (pending.length) {
+    const results = await worker.run(pending, cache, stats, signal);
+    pending.forEach(({files}, i) => (next.get(files[0].path).result = results[i]));
   }
+  return {groups: next, output: combineCalls(next.values(), skippedOversize)};
 }
 
 function relevant(path) {
@@ -42,13 +42,15 @@ function relevant(path) {
 export class Session {
   #cache = new Map();
   #pool = new Pool();
+  #calls = new CallWorker();
   #active;
-  #analysis;
+  #groups;
   close() {
     this.#active?.abort();
     this.#pool.close();
+    this.#calls.close();
     this.#cache.clear();
-    this.#analysis = undefined;
+    this.#groups = undefined;
   }
   async update(files, {workers = 4, signal, calls = false} = {}) {
     if (this.#active) throw new Error("Concurrent session updates are not supported");
@@ -74,16 +76,7 @@ export class Session {
       }
       const {output, stats} = await this.#pool.run(selected, workers, signal);
       selected.forEach(({path}, i) => (next.get(path).row = output[i]));
-      let analysis;
-      if (calls) {
-        const changed =
-          selected.some((f) => relevant(f.path)) ||
-          [...this.#cache.keys()].some((path) => relevant(path) && !next.has(path));
-        if (this.#analysis && !changed) analysis = this.#analysis;
-        else {
-          analysis = await callGraph(snapshot, next, signal);
-        }
-      }
+      const analysis = calls ? await updateCalls(snapshot, next, this.#groups, this.#calls, stats, signal) : undefined;
       signal.throwIfAborted();
       const results = [],
         python = new Map();
@@ -93,8 +86,9 @@ export class Session {
         if (entry.python) python.set(path, entry.python);
       }
       this.#cache = next;
-      this.#analysis = analysis;
-      return {results, python, stats, rescanned: selected.map((f) => f.path), ...structuredClone(analysis)};
+      this.#groups = analysis?.groups;
+      if (!this.#groups?.size) this.#calls.close();
+      return {results, python, stats, rescanned: selected.map((f) => f.path), ...structuredClone(analysis?.output)};
     } finally {
       this.#active = undefined;
     }

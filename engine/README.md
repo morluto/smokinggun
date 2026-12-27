@@ -41,16 +41,23 @@ try {
 }
 ```
 
-For immutable in-memory snapshots, use session.update(files, {workers: 4, calls: true}) with an array of path and source pairs. Results include structural results in input order, a Python result map, rescanned paths, and stats. Payload counts exclude framing. Use one session per workspace and build. Updates are serialized by the caller. A session rejects overlapping updates.
+For immutable in-memory snapshots, use session.update(files, {workers: 4, calls: true}) with an array of path and source pairs. Results include structural results in input order, a Python result map, rescanned paths, and stats. Payload counts exclude framing. When calls are enabled, stats.graphFiles counts all files in rebuilt groups, stats.graphTransfers counts files sent with source, and stats.graphBytes counts just their UTF-8 source bytes. Paths, Python call facts, worker messages and returned evidence add further costs. Use one session per workspace and build. Updates are serialized by the caller. A session rejects overlapping updates.
 
 ## Interprocedural candidates
 
 The optional graph reports **possible** paths to loops, membership checks, collection transforms and sorts. It neither executes target code nor estimates observed runtime. A chain entry with dispatch includes the receiver evidence and the number of distinct candidate bodies at that edge. A repeated site can produce multiple chains. Counts of resolved sites include speculative edges and do not certify a unique runtime implementation.
 
 - JS and TS use compiler symbols for named imports, function declarations, const functions, methods and function-valued properties. Dot and literal-string accesses use receiver types at the call site. Include explicit subclasses for base-typed instances and deduplicate inherited bodies. A direct constructor expression selects the constructed type. Instance field initializers have their own execution context. Static initializers, computed keys and decorators inherit the declaration context. Reject unknown keys, any, ambiguous declarations, generators, missing implementations and sets above 16 receiver types.
-- Python uses byte ranges emitted during the same native traversal as membership analysis. The host converts columns to one-based UTF-16 and resolves unique module functions, simple single-name from-imports (including aliases), and self methods in local single-inheritance hierarchies of up to 16 classes. Only directly awaited coroutine calls link to async bodies. Deferred scheduling and calls through stored coroutine objects are outside the model. Scope binding collection precedes linking, so a parameter or later assignment can hide a definition. Candidates assume ordinary lookup, the snapshot root as import root and no runtime replacement. Decorated bodies, nested closures, comprehensions, multiple inheritance, runtime imports, custom lookup and monkey patches are outside the model. The unresolved count covers visited calls only. Membership cost stays symbolic. An unambiguous local set or dictionary literal or a unique initializer write of such a literal to a self attribute suppresses the lookup candidate. This is a heuristic and can miss later mutations outside the model.
+- Python uses byte ranges emitted during the same native traversal as membership analysis. The host converts columns to one-based UTF-16 and resolves unique module functions, simple single-name from-imports (including aliases), and self methods in local single-inheritance hierarchies of up to 16 classes. Only directly awaited coroutine calls link to async bodies. Deferred scheduling and calls through stored coroutine objects are outside the model. Scope binding collection precedes linking, so a parameter or later assignment can hide a definition. A child method remains unresolved if any known ancestor defines **getattribute** or writes that instance attribute. Candidates assume ordinary lookup, the snapshot root as import root and no runtime replacement. Decorated bodies, nested closures, comprehensions, multiple inheritance, runtime imports, custom lookup and monkey patches are outside the model. The unresolved count covers visited calls only. Membership cost stays symbolic. An unambiguous local set or dictionary literal or a unique initializer write of such a literal to a self attribute suppresses the lookup candidate. This is a heuristic and can miss later mutations outside the model.
 - JS/TS inputs are sorted by path and grouped into compiler programs of up to 8 MiB of UTF-8 source. See jsPartitions and skippedOversize. A cut import loses its edge. Possible overrides in other groups can also be absent. The limit bounds source per program, not peak RSS. Syntax errors and oversized individual files are reported and cause exit 3. Coverage is always partial.
-- An unchanged snapshot reuses the graph. A relevant edit or deletion rebuilds the graph in a separate Node worker. The host copies selected JS/TS and Python sources and Python call facts into the worker. Aborting the update or closing the session terminates that worker and discards its pending graph. Local structural and Python results remain reusable. Turning calls on for previously scanned Python files requires collecting their missing call facts once.
+
+### What an edit invalidates
+
+The session sorts and repacks JS/TS files on every call analysis. It treats Python as one separate group. Within a session each path has a private entry that is replaced when its source digest changes or missing Python call facts are collected. A group hit requires the same ordered entries and length as before. Renames, deletions, previously unresolved imports becoming available and shifts in partition boundaries therefore invalidate affected groups. An oversized file is excluded before grouping and reported afresh.
+
+Each compiler program sees only the files in its group. Python links against only the current Python snapshot. Consequently, identical group inputs yield the same local evidence under the offline resolver. Reassembling groups in order and summing their coverage counts preserves witness order and partial coverage. Neither a TypeScript program nor a cross-file Python edge is reused inside a changed group. The worker reuses Python file-local bindings and operation locations, then resolves calls and propagates witnesses again. Turning calls on for previously scanned Python files requires collecting their missing call facts once.
+
+The session keeps one call worker for up to 30 seconds of inactivity when its last request totaled at most 8 MiB of UTF-8 source. It also retires that worker after a request brings cumulative JS/TS compilation to at least 8 MiB. This trades occasional full transfers and compiler startup for lower sustained memory use. Each new request describes every file in each rebuilt group. A path alone refers to an unchanged entry in the last request. Other entries include the source and any Python call facts. A larger request, cancellation, disabling calls or closing the session drops the worker. This bound controls retained inputs, not peak memory or the size of the compiler heap. Failed updates never publish group results.
 
 ### Why propagation terminates
 
@@ -77,6 +84,9 @@ node --test --test-concurrency=1 test.mjs edits.test.mjs frontier.test.mjs
 node --max-old-space-size=6144 benchmark.mjs /path/to/repo 3
 node check-reports.mjs /path/to/repo
 node benchmark-calls.mjs /path/to/eslint /path/to/django
+# Build 43e75a2 in another checkout, including its native worker.
+CALL_SESSION=/path/to/43e75a2/engine/incremental.mjs node benchmark-reuse.mjs /path/to/django django/apps/config.py 5 > /tmp/before.json
+CALL_EXPECTED=/tmp/before.json node benchmark-reuse.mjs /path/to/django django/apps/config.py 5
 python3 footprint.py /path/to/repo
 node --max-old-space-size=6144 verify-corpus.mjs /path/to/eslint /path/to/vscode
 # Build the old engine in its own checkout at 53054484 before this command.
@@ -84,6 +94,8 @@ BASELINE_SESSION=/path/to/old/engine/incremental.mjs node verify-session.mjs /pa
 ```
 
 Run benchmark.mjs once per checkout. See results for Git revisions, snapshot hashes, per-trial timings, edits and comparison counts. The script captures all supported regular files outside .git and node_modules once. It alternates execution order and includes worker startup, transfer and reconstruction. Discovery is timed separately. It compares every ordered finding and coverage record, then compares an in-memory edit against both the reference and a clean native run. The edited file is the first complete JS, TS or Python file over 1,024 source units. No target files are changed.
+
+benchmark-reuse.mjs first captures the runtime profile and primes structural results. It times the first call graph, an unchanged update, and edits alternating between a repeated scan or sort and a cheap-looking replacement. It verifies the injected chain appears and disappears. CALL_EXPECTED compares the checkout, source digest and ordered output digests against another run. See [session evidence](results/README.md) for the measured paths and limits.
 
 check-reports.mjs exercises the actual repository pipeline, with its default exclusions, source limits, runtime profile, representative findings and policy findings. It compares every field except timings. footprint.py independently samples combined resident memory of the Node host and its direct workers on Linux every 10 ms. Shared pages can count multiple times, and short peaks can be missed.
 
@@ -95,5 +107,7 @@ check-reports.mjs exercises the actual repository pipeline, with its default exc
 
 - [Python binding and name resolution](https://docs.python.org/3/reference/executionmodel.html)
 - [Python descriptor precedence](https://docs.python.org/3/howto/descriptor.html)
+- [Node worker messages and structured cloning](https://nodejs.org/api/worker_threads.html#portpostmessagevalue-transferlist)
+- [TypeScript program freshness and file resolution](https://github.com/microsoft/TypeScript/blob/main/src/compiler/program.ts)
 - [TypeScript narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html)
 - [CodeQL JS call graph](https://codeql.github.com/codeql-standard-libraries/javascript/semmle/javascript/CallGraph.qll/module.CallGraph.html)

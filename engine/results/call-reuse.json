@@ -1,0 +1,129 @@
+{
+  "baseline": "43e75a2342f938af778fb065b5a571b024234cbb",
+  "runs": [
+    {
+      "repo": "vscode",
+      "revision": "dc8a5bd88b01231e5f400c2d6e9b15b80ba60e62",
+      "path": "src/vs/base/common/uri.ts",
+      "sourceDigest": "7458373094fcb7e1fb239124042811c8b208e0ee650649391da2eef82f80549b",
+      "files": 10572,
+      "node": "v24.24.0",
+      "beforeMs": [86497, 432, 80718, 79306],
+      "afterMs": [72236, 452, 5862, 6653],
+      "beforePeakHostKiB": 2074164,
+      "afterPeakHostKiB": 1961124,
+      "graphFiles": [10465, 0, 745, 745],
+      "graphTransfers": [10465, 0, 745, 1],
+      "graphBytes": [134354477, 0, 8384966, 23586],
+      "phase": ["graph", "unchanged", "edit", "edit"],
+      "parses": [1, 0, 1, 1],
+      "chains": [5186, 5186, 5187, 5186],
+      "digest": [
+        "7933aa2d1d62f600f7b9092a4b206761b606d4307917c03c3221c66d31ebacbb",
+        "7933aa2d1d62f600f7b9092a4b206761b606d4307917c03c3221c66d31ebacbb",
+        "5f70a2742cd605ed6fa091a78490965a7b3e39e65f81d8472cfac355464e23d7",
+        "906966d733909f57ed920f50bd21265b322705093c9593af19d830518e3e7226"
+      ],
+      "beforeRefreshMs": [985, 398, 401, 349, 655, 437, 366, 357, 331],
+      "afterRefreshMs": [431, 384, 405, 930, 394, 422, 373, 647, 338]
+    },
+    {
+      "repo": "django",
+      "revision": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "path": "django/apps/config.py",
+      "sourceDigest": "91f3ca0dc1c31edecaa95794943f8fc4991bc3cfac0d1c5429fa5fbce7d46987",
+      "files": 933,
+      "node": "v24.24.0",
+      "beforeMs": [2541, 28, 1911, 877, 1860, 781, 731],
+      "afterMs": [1200, 19, 33, 34, 47, 34, 30],
+      "beforePeakHostKiB": 502184,
+      "afterPeakHostKiB": 417196,
+      "graphFiles": [933, 0, 911, 911, 911, 911, 911],
+      "graphTransfers": [933, 0, 1, 1, 1, 1, 1],
+      "graphBytes": [5955374, 0, 11543, 11542, 11543, 11542, 11543],
+      "phase": ["graph", "unchanged", "edit", "edit", "edit", "edit", "edit"],
+      "parses": [911, 0, 1, 1, 1, 1, 1],
+      "chains": [113, 113, 114, 113, 114, 113, 114],
+      "digest": [
+        "8cee3f10b867258ee60d3dacef1a6e96868a7eeb75db7799175ef357399ea7d3",
+        "8cee3f10b867258ee60d3dacef1a6e96868a7eeb75db7799175ef357399ea7d3",
+        "ea639c41551170e8a266fed7a367ebdb50fcb4d83d3199a71361d111c8436946",
+        "0850bee5f4d5b346f26d58417173179bae46ee63a19b3f30936f258fae0fc3eb",
+        "ea639c41551170e8a266fed7a367ebdb50fcb4d83d3199a71361d111c8436946",
+        "0850bee5f4d5b346f26d58417173179bae46ee63a19b3f30936f258fae0fc3eb",
+        "ea639c41551170e8a266fed7a367ebdb50fcb4d83d3199a71361d111c8436946"
+      ]
+    },
+    {
+      "repo": "eslint",
+      "revision": "1f911d79da7333141dcb4cc2ab6cd57da2aa9a11",
+      "path": "lib/rules/indent.js",
+      "sourceDigest": "96905bf5b4bc74df59304122bf258de273f0fc96fc9d41deab5375c8b23e224a",
+      "files": 454,
+      "node": "v24.24.0",
+      "beforeMs": [
+        3519, 12, 2505, 2346, 2753, 2319, 2544, 2253, 2609, 2466, 2150, 2535, 2581, 2564, 2323, 2085, 2402, 2299, 2701,
+        2775
+      ],
+      "afterMs": [
+        2879, 9, 1318, 1819, 2454, 1600, 1108, 2434, 1533, 1354, 2571, 1381, 1347, 2139, 1368, 1325, 2161, 1546, 1391,
+        2192
+      ],
+      "beforePeakHostKiB": 523200,
+      "afterPeakHostKiB": 683456,
+      "graphFiles": [454, 0, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454, 454],
+      "graphTransfers": [454, 0, 1, 1, 454, 1, 1, 454, 1, 1, 454, 1, 1, 454, 1, 1, 454, 1, 1, 454],
+      "graphBytes": [
+        3157423, 0, 66551, 66546, 3157514, 66546, 66551, 3157509, 66551, 66546, 3157514, 66546, 66551, 3157509, 66551,
+        66546, 3157514, 66546, 66551, 3157509
+      ],
+      "phase": [
+        "graph",
+        "unchanged",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit",
+        "edit"
+      ],
+      "parses": [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      "chains": [258, 258, 259, 258, 259, 258, 259, 258, 259, 258, 259, 258, 259, 258, 259, 258, 259, 258, 259, 258],
+      "digest": [
+        "7396cd251318a24c6d2e4dbc3dd3058f0eb6e7690b71adda4a2b2254e58da19d",
+        "7396cd251318a24c6d2e4dbc3dd3058f0eb6e7690b71adda4a2b2254e58da19d",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7",
+        "33b04d965e7c1b24ccbb44b019e065152c378d496c8770918390d15791593fee",
+        "6eff2f153dd77182254840a3c9d894dc4d845e2346e5831f451810243ab850c7"
+      ],
+      "uncappedPeakHostKiB": 910928
+    }
+  ]
+}
